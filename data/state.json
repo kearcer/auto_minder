@@ -1,9 +1,14 @@
 {
   "version": 1,
   "coins": 0,
+  "totalEarnedCoins": 0,
+  "totalSpentCoins": 0,
   "totalChestsOpened": 0,
+  "totalPacksOpened": 0,
   "updatedAt": "2026-12-14T19:00:00+08:00",
   "reminders": [],
   "coinHistory": [],
+  "packHistory": [],
+  "cardCollection": {},
   "deletedIds": []
 }

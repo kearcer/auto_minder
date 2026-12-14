@@ -6,10 +6,12 @@ const {
   openChestOnState,
   sortReminders,
 } = require('./chest');
+const { buyCardPackOnState, resolveCatalog } = require('./cards');
 const { formatIsoBeijing } = require('./time');
 
 const STATE_KEY = 'auto_minder_state_v1';
 const CONFIG_KEY = 'auto_minder_config_v1';
+const REMOTE_CARDS_KEY = 'auto_minder_remote_cards_v1';
 
 const DEFAULT_CONFIG = {
   mode: 'github', // 'github' | 'relay'
@@ -21,6 +23,7 @@ const DEFAULT_CONFIG = {
   relayKey: '',
   defaultTime: '08:00',
   requireUnlockCode: false,
+  cardImageBaseUrl: '',
 };
 
 function ensureInitialized() {
@@ -69,8 +72,23 @@ function saveConfig(partial) {
   next.relayKey = String(next.relayKey || '').trim();
   next.defaultTime = String(next.defaultTime || '08:00').trim() || '08:00';
   next.requireUnlockCode = Boolean(next.requireUnlockCode);
+  next.cardImageBaseUrl = String(next.cardImageBaseUrl || '').trim().replace(/\/+$/, '');
   wx.setStorageSync(CONFIG_KEY, next);
   return next;
+}
+
+function getRemoteCardManifest() {
+  const raw = wx.getStorageSync(REMOTE_CARDS_KEY);
+  return Array.isArray(raw) ? raw : [];
+}
+
+function saveRemoteCardManifest(cards) {
+  wx.setStorageSync(REMOTE_CARDS_KEY, Array.isArray(cards) ? cards : []);
+}
+
+function getActiveCardCatalog() {
+  const cfg = getConfig();
+  return resolveCatalog(getRemoteCardManifest(), cfg.cardImageBaseUrl);
 }
 
 function isCloudConfigured(cfg) {
@@ -139,6 +157,16 @@ function openReminderChest(reminderId) {
   return result;
 }
 
+function buyCardPack() {
+  const state = getState();
+  const catalog = getActiveCardCatalog();
+  const result = buyCardPackOnState(state, catalog);
+  if (result.ok) {
+    result.state = saveState(result.state);
+  }
+  return result;
+}
+
 module.exports = {
   DEFAULT_CONFIG,
   ensureInitialized,
@@ -146,9 +174,13 @@ module.exports = {
   saveState,
   getConfig,
   saveConfig,
+  getRemoteCardManifest,
+  saveRemoteCardManifest,
+  getActiveCardCatalog,
   isCloudConfigured,
   addReminder,
   deleteReminder,
   markReminderStatus,
   openReminderChest,
+  buyCardPack,
 };

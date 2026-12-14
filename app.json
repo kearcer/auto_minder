@@ -1,6 +1,7 @@
 {
   "pages": [
     "pages/home/home",
+    "pages/cards/cards",
     "pages/treasury/treasury",
     "pages/settings/settings"
   ],
@@ -16,6 +17,7 @@
     "borderStyle": "white",
     "list": [
       { "pagePath": "pages/home/home", "text": "待办宝箱" },
+      { "pagePath": "pages/cards/cards", "text": "抽卡卡册" },
       { "pagePath": "pages/treasury/treasury", "text": "金币宝库" },
       { "pagePath": "pages/settings/settings", "text": "云端设置" }
     ]

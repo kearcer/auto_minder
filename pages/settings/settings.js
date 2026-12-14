@@ -7,11 +7,14 @@ Page({
     config: { ...storage.DEFAULT_CONFIG },
     testing: false,
     syncing: false,
+    loadingCards: false,
+    activeCatalogCount: 120,
   },
 
   onShow() {
     this.setData({
       config: storage.getConfig(),
+      activeCatalogCount: storage.getActiveCardCatalog().length,
     });
   },
 
@@ -103,5 +106,69 @@ Page({
     setTimeout(() => {
       wx.switchTab({ url: '/pages/home/home' });
     }, 500);
+  },
+
+  onCreateThreeDemoChests() {
+    const titles = [
+      '演练宝箱 1：早起喝水打卡',
+      '演练宝箱 2：午间活动肩颈',
+      '演练宝箱 3：睡前整理待办',
+    ];
+    const today = formatDateYMD();
+    const time = this.data.config.defaultTime || '08:00';
+    for (const title of titles) {
+      const { reminder } = storage.addReminder({
+        title,
+        note: '开完 3 个宝箱累计至少 90~300 金币，可去「抽卡卡册」抽 10 连包！',
+        date: today,
+        time,
+      });
+      storage.markReminderStatus(reminder.id, 'chest_ready');
+    }
+    wx.showToast({ title: '🎁 已生成 3 个宝箱！', icon: 'success' });
+    setTimeout(() => {
+      wx.switchTab({ url: '/pages/home/home' });
+    }, 500);
+  },
+
+  onLoadRemoteCards() {
+    const saved = storage.saveConfig(this.data.config);
+    this.setData({ config: saved });
+    if (!saved.cardImageBaseUrl) {
+      wx.showToast({ title: '请先填入卡图基础 URL', icon: 'none' });
+      return;
+    }
+    this.setData({ loadingCards: true });
+    wx.request({
+      url: `${saved.cardImageBaseUrl}/manifest.json`,
+      method: 'GET',
+      timeout: 15000,
+      success: (res) => {
+        const cards = res.data && Array.isArray(res.data.cards) ? res.data.cards : [];
+        if (res.statusCode !== 200 || cards.length === 0) {
+          wx.showToast({ title: 'manifest.json 读取失败', icon: 'none' });
+          return;
+        }
+        storage.saveRemoteCardManifest(cards);
+        this.setData({ activeCatalogCount: storage.getActiveCardCatalog().length });
+        wx.showToast({ title: `已加载 ${cards.length} 张卡池`, icon: 'success' });
+      },
+      fail: () => {
+        wx.showToast({ title: '网络请求失败，请检查地址', icon: 'none' });
+      },
+      complete: () => {
+        this.setData({ loadingCards: false });
+      },
+    });
+  },
+
+  onResetCardPool() {
+    const saved = storage.saveConfig({ cardImageBaseUrl: '' });
+    storage.saveRemoteCardManifest([]);
+    this.setData({
+      config: saved,
+      activeCatalogCount: storage.getActiveCardCatalog().length,
+    });
+    wx.showToast({ title: '已恢复内置 120 张卡池', icon: 'success' });
   },
 });

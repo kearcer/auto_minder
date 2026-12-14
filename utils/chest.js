@@ -50,12 +50,59 @@ function createEmptyState() {
   return {
     version: 1,
     coins: 0,
+    totalEarnedCoins: 0,
+    totalSpentCoins: 0,
     totalChestsOpened: 0,
+    totalPacksOpened: 0,
     updatedAt: formatIsoBeijing(),
     reminders: [],
     coinHistory: [],
+    packHistory: [],
+    cardCollection: {},
     deletedIds: [],
   };
+}
+
+function rebuildCardCollection(packHistory, fallbackCollection) {
+  const collection = {};
+  // Process oldest to newest so firstObtainedAt / lastObtainedAt are accurate
+  const sorted = [...(packHistory || [])].sort((a, b) =>
+    String(a.openedAt || '').localeCompare(String(b.openedAt || ''))
+  );
+  for (const pack of sorted) {
+    const cards = Array.isArray(pack.cards) ? pack.cards : [];
+    for (const c of cards) {
+      const id = String((c && c.id) || c || '');
+      if (!id) continue;
+      if (!collection[id]) {
+        collection[id] = {
+          id,
+          rarity: (c && c.rarity) || 'N',
+          type: (c && c.type) || '效果',
+          count: 0,
+          firstObtainedAt: pack.openedAt || '',
+          lastObtainedAt: pack.openedAt || '',
+        };
+      }
+      collection[id].count += 1;
+      if (pack.openedAt) collection[id].lastObtainedAt = pack.openedAt;
+    }
+  }
+  if (Object.keys(collection).length === 0 && fallbackCollection && typeof fallbackCollection === 'object') {
+    for (const [id, entry] of Object.entries(fallbackCollection)) {
+      if (entry && Number(entry.count) > 0) {
+        collection[String(id)] = {
+          id: String(id),
+          rarity: entry.rarity || 'N',
+          type: entry.type || '效果',
+          count: Number(entry.count),
+          firstObtainedAt: entry.firstObtainedAt || '',
+          lastObtainedAt: entry.lastObtainedAt || '',
+        };
+      }
+    }
+  }
+  return collection;
 }
 
 function normalizeState(raw) {
@@ -63,20 +110,38 @@ function normalizeState(raw) {
   if (!raw || typeof raw !== 'object') return base;
   const reminders = Array.isArray(raw.reminders) ? raw.reminders.filter((r) => r && r.id) : [];
   const coinHistory = Array.isArray(raw.coinHistory) ? raw.coinHistory.filter((h) => h && h.id) : [];
+  const packHistory = Array.isArray(raw.packHistory) ? raw.packHistory.filter((p) => p && p.id) : [];
   const deletedIds = Array.isArray(raw.deletedIds) ? Array.from(new Set(raw.deletedIds.map(String))) : [];
 
-  const historySum = coinHistory.reduce((acc, item) => acc + (Number(item.coins) || 0), 0);
+  const historyEarned = coinHistory.reduce((acc, item) => acc + (Number(item.coins) || 0), 0);
+  const totalSpentCoins = packHistory.reduce((acc, item) => acc + (Number(item.cost) || 0), 0);
   const declaredCoins = Number(raw.coins) || 0;
-  const coins = coinHistory.length > 0 ? Math.max(historySum, declaredCoins) : declaredCoins;
+  const declaredEarned = Number(raw.totalEarnedCoins) || 0;
+
+  let totalEarnedCoins;
+  if (coinHistory.length > 0) {
+    totalEarnedCoins = Math.max(historyEarned, declaredEarned);
+  } else {
+    totalEarnedCoins = Math.max(declaredEarned, declaredCoins + totalSpentCoins);
+  }
+
+  const coins = Math.max(0, totalEarnedCoins - totalSpentCoins);
   const totalChestsOpened = Math.max(Number(raw.totalChestsOpened) || 0, coinHistory.length);
+  const totalPacksOpened = packHistory.length;
+  const cardCollection = rebuildCardCollection(packHistory, raw.cardCollection);
 
   return {
     version: 1,
     coins,
+    totalEarnedCoins,
+    totalSpentCoins,
     totalChestsOpened,
+    totalPacksOpened,
     updatedAt: raw.updatedAt || base.updatedAt,
     reminders,
     coinHistory,
+    packHistory,
+    cardCollection,
     deletedIds,
   };
 }
@@ -109,7 +174,9 @@ function openChestOnState(state, reminderId, rng) {
     next.coinHistory.unshift(historyEntry);
   }
 
-  next.coins = next.coinHistory.reduce((sum, h) => sum + (Number(h.coins) || 0), 0);
+  next.totalEarnedCoins = next.coinHistory.reduce((sum, h) => sum + (Number(h.coins) || 0), 0);
+  next.totalSpentCoins = next.packHistory.reduce((sum, p) => sum + (Number(p.cost) || 0), 0);
+  next.coins = Math.max(0, next.totalEarnedCoins - next.totalSpentCoins);
   next.totalChestsOpened = next.coinHistory.length;
   next.updatedAt = nowIso;
 
@@ -168,7 +235,6 @@ function mergeStates(localRaw, remoteRaw) {
     if (!historyMap.has(key)) historyMap.set(key, { ...h });
   }
 
-  // Ensure every opened reminder has a history entry
   for (const item of reminderMap.values()) {
     if (item.status === 'opened' && item.rewardCoins != null && !historyMap.has(item.id)) {
       historyMap.set(item.id, {
@@ -184,17 +250,35 @@ function mergeStates(localRaw, remoteRaw) {
   const coinHistory = Array.from(historyMap.values()).sort((a, b) =>
     String(b.openedAt || '').localeCompare(String(a.openedAt || ''))
   );
-  const coins = coinHistory.reduce((sum, item) => sum + (Number(item.coins) || 0), 0);
 
+  const packMap = new Map();
+  for (const p of [...remote.packHistory, ...local.packHistory]) {
+    if (p && p.id && !packMap.has(p.id)) {
+      packMap.set(p.id, { ...p });
+    }
+  }
+  const packHistory = Array.from(packMap.values()).sort((a, b) =>
+    String(b.openedAt || '').localeCompare(String(a.openedAt || ''))
+  );
+
+  const totalEarnedCoins = coinHistory.reduce((sum, item) => sum + (Number(item.coins) || 0), 0);
+  const totalSpentCoins = packHistory.reduce((sum, item) => sum + (Number(item.cost) || 0), 0);
+  const coins = Math.max(0, totalEarnedCoins - totalSpentCoins);
+  const cardCollection = rebuildCardCollection(packHistory, null);
   const reminders = sortReminders(Array.from(reminderMap.values()));
 
   return {
     version: 1,
     coins,
+    totalEarnedCoins,
+    totalSpentCoins,
     totalChestsOpened: coinHistory.length,
+    totalPacksOpened: packHistory.length,
     updatedAt: formatIsoBeijing(),
     reminders,
     coinHistory,
+    packHistory,
+    cardCollection,
     deletedIds: Array.from(deletedSet).slice(-200),
   };
 }
@@ -229,6 +313,7 @@ module.exports = {
   rollChestCoins,
   getRewardTier,
   createEmptyState,
+  rebuildCardCollection,
   normalizeState,
   openChestOnState,
   mergeStates,

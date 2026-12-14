@@ -106,13 +106,39 @@
     </view>
   </view>
 
+  <!-- 扩展完整卡池配置（可选） -->
+  <view class="card panel">
+    <view class="section-title">游戏王卡池图床（可选）</view>
+    <view class="sub">默认已内置 120 张精选中文实卡（离线即玩）；如需扩展到全部 12,677 张，可填入外部图床地址并加载 manifest.json</view>
+    <view class="field">
+      <text class="field-label">卡图基础 URL</text>
+      <input
+        class="field-input"
+        value="{{config.cardImageBaseUrl}}"
+        data-key="cardImageBaseUrl"
+        bindinput="onFieldInput"
+        placeholder="留空则使用内置 120 张卡"
+      />
+    </view>
+    <view class="btn-grid">
+      <button class="btn-secondary" bindtap="onLoadRemoteCards" disabled="{{loadingCards}}">
+        {{loadingCards ? '加载中...' : '加载远程全量卡池'}}
+      </button>
+      <button class="btn-ghost" bindtap="onResetCardPool">恢复内置 120 张</button>
+    </view>
+    <view class="sub">当前生效卡池：{{activeCatalogCount}} 张</view>
+  </view>
+
   <!-- 本地完整流程演练 -->
   <view class="card panel">
     <view class="section-title">本地快速体验</view>
-    <view class="sub">无需等待定时任务，立即在首页模拟「定时推送 → 点开微信消息 → 变身宝箱 → 开出 30~100 金币」</view>
+    <view class="sub">无需等待定时任务，立即模拟「推送 → 点开变宝箱 → 攒够 100 金币抽 10 张游戏王卡」</view>
     <view class="btn-grid">
       <button class="btn-secondary" bindtap="onCreateDemoPushed">模拟已推送待办</button>
-      <button class="btn-primary" bindtap="onCreateDemoChest">直接模拟已点开宝箱</button>
+      <button class="btn-primary" bindtap="onCreateDemoChest">模拟 1 个待开宝箱</button>
+    </view>
+    <view class="btn-grid single">
+      <button class="btn-primary" bindtap="onCreateThreeDemoChests">🎁 生成 3 个待开宝箱（开完必够 100 🪙 抽卡）</button>
     </view>
   </view>
 

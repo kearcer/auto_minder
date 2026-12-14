@@ -132,6 +132,10 @@ Page({
     wx.switchTab({ url: '/pages/settings/settings' });
   },
 
+  goCards() {
+    wx.switchTab({ url: '/pages/cards/cards' });
+  },
+
   async onRefreshTap() {
     if (!this.data.cloudConfigured) {
       wx.showToast({ title: '请先在设置中配置云端', icon: 'none' });

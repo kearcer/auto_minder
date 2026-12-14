@@ -35,6 +35,7 @@
     <view class="hero-footer bet">
       <text class="hero-tip">{{cloudConfigured ? syncHint : '尚未配置云端同步，请前往「云端设置」绑定 GitHub'}}</text>
       <text wx:if="{{!cloudConfigured}}" class="hero-link" bindtap="goSettings">去配置 ›</text>
+      <text wx:elif="{{coins >= 100}}" class="hero-link" bindtap="goCards">去抽 10 连卡包 ›</text>
     </view>
   </view>
 

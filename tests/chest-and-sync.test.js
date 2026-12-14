@@ -1,4 +1,6 @@
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
 const { encodeBase64, decodeBase64 } = require('../utils/base64');
 const {
   MIN_COINS,
@@ -9,6 +11,12 @@ const {
   getUnlockCode,
   createEmptyState,
 } = require('../utils/chest');
+const {
+  PACK_COST,
+  CARDS_PER_PACK,
+  getBundledCatalog,
+  buyCardPackOnState,
+} = require('../utils/cards');
 const { parseBeijingTimestamp, formatDateYMD } = require('../utils/time');
 
 function run(name, fn) {
@@ -169,4 +177,54 @@ run('unlock code matches Python logic and Beijing time parser works', () => {
   const ts = parseBeijingTimestamp('2026-12-15', '08:00');
   assert.strictEqual(new Date(ts).toISOString(), '2026-12-15T00:00:00.000Z');
   assert.strictEqual(formatDateYMD(ts), '2026-12-15');
+});
+
+run('bundled 120-card catalog images all exist on disk', () => {
+  const catalog = getBundledCatalog();
+  assert.strictEqual(catalog.length, 120);
+  const root = path.resolve(__dirname, '..');
+  for (const card of catalog) {
+    const filePath = path.join(root, card.img.replace(/^\//, ''));
+    assert.ok(fs.existsSync(filePath), `Missing card asset: ${filePath}`);
+    assert.ok(fs.statSync(filePath).size > 1000, `Card asset too small: ${filePath}`);
+  }
+});
+
+run('buyCardPackOnState costs 100 coins, yields 10 cards with slot-10 SR/UR guarantee, and merges cleanly', () => {
+  let state = createEmptyState();
+  state.reminders = [
+    { id: 'r1', title: '任务1', date: '2026-12-15', time: '08:00', status: 'chest_ready', ackToken: 'aaaa' },
+    { id: 'r2', title: '任务2', date: '2026-12-15', time: '08:00', status: 'chest_ready', ackToken: 'bbbb' },
+  ];
+
+  // Open 1st chest for 80 coins -> still cannot buy 100-coin pack
+  const c1 = openChestOnState(state, 'r1', () => 0.71); // 30 + floor(0.71*71) = 80
+  assert.strictEqual(c1.ok, true);
+  assert.strictEqual(c1.state.coins, 80);
+  const failBuy = buyCardPackOnState(c1.state, getBundledCatalog());
+  assert.strictEqual(failBuy.ok, false);
+  assert.strictEqual(failBuy.state.coins, 80);
+
+  // Open 2nd chest for 70 coins -> total 150 coins -> buy 1 pack (-100) -> 50 coins left
+  const c2 = openChestOnState(c1.state, 'r2', () => 0.57); // 30 + floor(0.57*71) = 70
+  assert.strictEqual(c2.state.coins, 150);
+
+  const buy = buyCardPackOnState(c2.state, getBundledCatalog());
+  assert.strictEqual(buy.ok, true);
+  assert.strictEqual(buy.pack.cost, PACK_COST);
+  assert.strictEqual(buy.pack.cards.length, CARDS_PER_PACK);
+  assert.ok(['UR', 'SR'].includes(buy.pack.cards[9].rarity), '10th card must be SR or UR');
+  assert.strictEqual(buy.state.coins, 50);
+  assert.strictEqual(buy.state.totalEarnedCoins, 150);
+  assert.strictEqual(buy.state.totalSpentCoins, 100);
+  assert.strictEqual(buy.state.totalPacksOpened, 1);
+
+  const totalOwned = Object.values(buy.state.cardCollection).reduce((s, item) => s + item.count, 0);
+  assert.strictEqual(totalOwned, 10);
+
+  // Merge with stale remote state that didn't know about the pack purchase -> spent coins stay deducted!
+  const merged = mergeStates(buy.state, c2.state);
+  assert.strictEqual(merged.coins, 50);
+  assert.strictEqual(merged.totalPacksOpened, 1);
+  assert.strictEqual(merged.totalSpentCoins, 100);
 });

@@ -169,9 +169,14 @@ def load_state(path: str) -> dict:
         raise ValueError("state.json root must be an object")
     data.setdefault("version", 1)
     data.setdefault("coins", 0)
+    data.setdefault("totalEarnedCoins", 0)
+    data.setdefault("totalSpentCoins", 0)
     data.setdefault("totalChestsOpened", 0)
+    data.setdefault("totalPacksOpened", 0)
     data.setdefault("reminders", [])
     data.setdefault("coinHistory", [])
+    data.setdefault("packHistory", [])
+    data.setdefault("cardCollection", {})
     data.setdefault("deletedIds", [])
     return data
 
