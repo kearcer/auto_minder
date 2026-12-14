@@ -1,0 +1,12 @@
+name = "auto-minder-relay"
+main = "cloudflare-worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+GITHUB_OWNER = "kearcer"
+GITHUB_REPO = "auto_minder"
+GITHUB_BRANCH = "main"
+
+# Set secrets via:
+#   wrangler secret put GITHUB_TOKEN
+#   wrangler secret put ACK_SECRET

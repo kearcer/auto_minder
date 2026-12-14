@@ -1,0 +1,9 @@
+{
+  "desc": "Auto Minder 小程序站点索引配置",
+  "rules": [
+    {
+      "action": "allow",
+      "page": "*"
+    }
+  ]
+}

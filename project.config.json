@@ -1,0 +1,22 @@
+{
+  "description": "Auto Minder 待办推送与宝箱金币小程序",
+  "packOptions": {
+    "ignore": [
+      { "type": "folder", "value": ".github" },
+      { "type": "folder", "value": "scripts" },
+      { "type": "folder", "value": "relay" },
+      { "type": "folder", "value": "data" },
+      { "type": "folder", "value": "tests" },
+      { "type": "file", "value": "README.md" }
+    ]
+  },
+  "setting": {
+    "es6": true,
+    "enhance": true,
+    "minified": true,
+    "urlCheck": false
+  },
+  "compileType": "miniprogram",
+  "appid": "touristappid",
+  "projectname": "auto_minder"
+}
