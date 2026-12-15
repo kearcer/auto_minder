@@ -5,8 +5,25 @@
   "totalSpentCoins": 300,
   "totalChestsOpened": 6,
   "totalPacksOpened": 3,
-  "updatedAt": "2026-12-15T15:48:01+08:00",
-  "reminders": [],
+  "updatedAt": "2026-12-15T15:48:25+08:00",
+  "reminders": [
+    {
+      "id": "rem_1797320904888_253b32",
+      "title": "吃饭",
+      "note": "",
+      "date": "2026-12-15",
+      "time": "15:50",
+      "status": "pending",
+      "ackToken": "060cd40d6f4c372e",
+      "createdAt": "2026-12-15T15:48:24+08:00",
+      "pushedAt": null,
+      "openedAt": null,
+      "chestOpenedAt": null,
+      "rewardCoins": null,
+      "pushMessageId": null,
+      "ackViaRelay": false
+    }
+  ],
   "coinHistory": [
     {
       "id": "hist_rem_1797319275447_22212a",
