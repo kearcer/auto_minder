@@ -179,7 +179,7 @@ run('unlock code matches Python logic and Beijing time parser works', () => {
   assert.strictEqual(formatDateYMD(ts), '2026-12-15');
 });
 
-run('bundled 120-card catalog images all exist on disk', () => {
+run('bundled 120-card catalog images all exist on disk with complete Chinese text', () => {
   const catalog = getBundledCatalog();
   assert.strictEqual(catalog.length, 120);
   const root = path.resolve(__dirname, '..');
@@ -187,7 +187,12 @@ run('bundled 120-card catalog images all exist on disk', () => {
     const filePath = path.join(root, card.img.replace(/^\//, ''));
     assert.ok(fs.existsSync(filePath), `Missing card asset: ${filePath}`);
     assert.ok(fs.statSync(filePath).size > 1000, `Card asset too small: ${filePath}`);
+    assert.ok(card.name && !card.name.startsWith('决斗卡 #'), `Missing Chinese name for ${card.id}`);
+    assert.ok(card.desc && card.desc.length > 0, `Missing Chinese effect text for ${card.id}`);
   }
+  const bewd = catalog.find((c) => c.id === '4007');
+  assert.strictEqual(bewd.name, '青眼白龙');
+  assert.strictEqual(bewd.atkText, 'ATK/3000  DEF/2500');
 });
 
 run('buyCardPackOnState costs 100 coins, yields 10 cards with slot-10 SR/UR guarantee, and merges cleanly', () => {

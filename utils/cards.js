@@ -35,10 +35,43 @@ function getCardImageUrl(cardId, baseUrl) {
   return `/assets/cards/${cid}.jpg`;
 }
 
+function buildCatalogMap(catalogInput) {
+  const map = { ...CATALOG_MAP };
+  if (Array.isArray(catalogInput)) {
+    for (const c of catalogInput) {
+      if (c && c.id != null) map[String(c.id)] = c;
+    }
+  }
+  return map;
+}
+
+function enrichCard(cardLike, catalogMap, baseUrl) {
+  const id = String((cardLike && cardLike.id) || '');
+  const meta = (catalogMap && catalogMap[id]) || CATALOG_MAP[id] || {};
+  const type = (cardLike && cardLike.type) || meta.type || '效果';
+  return {
+    ...(cardLike || {}),
+    id,
+    rarity: (cardLike && cardLike.rarity) || meta.rarity || 'N',
+    type,
+    img: (cardLike && cardLike.img) || getCardImageUrl(id, baseUrl),
+    name: (cardLike && cardLike.name) || meta.name || `决斗卡 #${id}`,
+    typeLine: (cardLike && cardLike.typeLine) || meta.typeLine || `[${type}]`,
+    desc: (cardLike && cardLike.desc) || meta.desc || '暂无详细效果文本。',
+    pdesc: (cardLike && cardLike.pdesc) || meta.pdesc || '',
+    atkText: (cardLike && cardLike.atkText != null ? cardLike.atkText : meta.atkText) || '',
+    darkTitle:
+      cardLike && typeof cardLike.darkTitle === 'boolean'
+        ? cardLike.darkTitle
+        : Boolean(meta.darkTitle),
+  };
+}
+
 function resolveCatalog(remoteManifestCards, baseUrl) {
   const cleanBase = String(baseUrl || '').trim().replace(/\/+$/, '');
   if (Array.isArray(remoteManifestCards) && remoteManifestCards.length > 0 && cleanBase) {
     return remoteManifestCards.map((c) => ({
+      ...c,
       id: String(c.id),
       rarity: c.rarity || 'N',
       type: c.type || '效果',
@@ -61,6 +94,7 @@ function pickRarity(isGuaranteeSlot, rng) {
 
 function drawPackCards(catalogInput, rng) {
   const catalog = Array.isArray(catalogInput) && catalogInput.length > 0 ? catalogInput : BUNDLED_CARDS;
+  const catalogMap = buildCatalogMap(catalog);
   const buckets = { UR: [], SR: [], R: [], N: [] };
   for (const card of catalog) {
     const key = buckets[card.rarity] ? card.rarity : 'N';
@@ -93,12 +127,7 @@ function drawPackCards(catalogInput, rng) {
     }
 
     countInPack[picked.id] = (countInPack[picked.id] || 0) + 1;
-    drawn.push({
-      id: String(picked.id),
-      rarity: picked.rarity || rarity,
-      type: picked.type || '效果',
-      img: picked.img || `/assets/cards/${picked.id}.jpg`,
-    });
+    drawn.push(enrichCard({ ...picked, rarity: picked.rarity || rarity }, catalogMap, ''));
   }
 
   return drawn;
@@ -163,6 +192,8 @@ module.exports = {
   CATALOG_MAP,
   getBundledCatalog,
   getCardImageUrl,
+  buildCatalogMap,
+  enrichCard,
   resolveCatalog,
   drawPackCards,
   buyCardPackOnState,

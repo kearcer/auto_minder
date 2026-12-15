@@ -3,7 +3,7 @@
   <view class="bet header-row">
     <view>
       <view class="title">抽卡卡册</view>
-      <view class="subtitle">100 金币一包 · 每包 10 张游戏王实卡图鉴</view>
+      <view class="subtitle">100 金币一包 · 高清图绘 + 矢量中文效果</view>
     </view>
     <view class="coin-badge">
       <text>🪙 {{coins}}</text>
@@ -24,7 +24,7 @@
 
       <view class="pack-info">
         <view class="pack-title">游戏王决斗补充包</view>
-        <view class="pack-desc">内置 {{catalogSize}} 张精选中文实卡（支持扩展至全部 {{sourceTotalCount}} 张）</view>
+        <view class="pack-desc">内置 {{catalogSize}} 张高清图绘 + 独立矢量中文效果（支持扩展至 {{sourceTotalCount}} 张）</view>
         <view class="pack-rules">
           <text class="rule-pill">100 🪙 / 包</text>
           <text class="rule-pill gold">第10张保底 SR/UR</text>
@@ -52,7 +52,7 @@
   <!-- 卡册筛选栏 -->
   <view class="album-head bet">
     <view class="section-title">我的卡册</view>
-    <text class="sub">点击卡牌可查看大图</text>
+    <text class="sub">点击卡牌查看高清大图与完整效果</text>
   </view>
 
   <view class="filter-bar">
@@ -91,13 +91,16 @@
     >
       <view class="card-frame">
         <image class="card-img" src="{{item.img}}" mode="scaleToFill" lazy-load="true" />
+        <!-- 叠加清晰的矢量中文卡名与效果摘要 -->
+        <view class="ov-name sm {{item.darkTitle ? 'light' : ''}}">{{item.name}}</view>
+        <view class="ov-box sm">
+          <view class="ov-desc sm">{{item.desc}}</view>
+          <view wx:if="{{item.atkText}}" class="ov-atk sm">{{item.atkText}}</view>
+        </view>
         <view class="rarity-tag tag-{{item.rarity}}">{{item.rarity}}</view>
         <view class="count-tag">×{{item.count}}</view>
       </view>
-      <view class="card-sub bet">
-        <text>#{{item.id}}</text>
-        <text>{{item.type}}</text>
-      </view>
+      <view class="card-name-caption">{{item.name}}</view>
     </view>
   </view>
 
@@ -107,7 +110,7 @@
       <view class="pack-modal-head bet">
         <view>
           <view class="pm-title">✨ 补充包开启（10 张）</view>
-          <view class="pm-sub">已翻开 {{packModal.revealedCount}} / 10 张 · 第 10 张为保底闪卡</view>
+          <view class="pm-sub">已翻开 {{packModal.revealedCount}} / 10 张 · 点已翻卡牌看高清效果</view>
         </view>
         <view class="pm-coins">剩余 🪙 {{coins}}</view>
       </view>
@@ -129,6 +132,11 @@
             </view>
             <view wx:else class="card-face face-{{item.rarity}}">
               <image class="card-img" src="{{item.img}}" mode="scaleToFill" />
+              <view class="ov-name sm {{item.darkTitle ? 'light' : ''}}">{{item.name}}</view>
+              <view class="ov-box sm">
+                <view class="ov-desc sm">{{item.desc}}</view>
+                <view wx:if="{{item.atkText}}" class="ov-atk sm">{{item.atkText}}</view>
+              </view>
               <view class="rarity-tag tag-{{item.rarity}}">{{item.rarity}}</view>
               <view wx:if="{{item.isNew}}" class="new-tag">NEW</view>
             </view>
@@ -149,6 +157,11 @@
             </view>
             <view wx:else class="card-face finale-face face-{{packModal.cards[9].rarity}}">
               <image class="card-img" src="{{packModal.cards[9].img}}" mode="scaleToFill" />
+              <view class="ov-name md {{packModal.cards[9].darkTitle ? 'light' : ''}}">{{packModal.cards[9].name}}</view>
+              <view class="ov-box md">
+                <view class="ov-desc md">{{packModal.cards[9].desc}}</view>
+                <view wx:if="{{packModal.cards[9].atkText}}" class="ov-atk md">{{packModal.cards[9].atkText}}</view>
+              </view>
               <view class="rarity-tag tag-{{packModal.cards[9].rarity}}">{{packModal.cards[9].rarity}}</view>
               <view wx:if="{{packModal.cards[9].isNew}}" class="new-tag">NEW</view>
             </view>
@@ -174,19 +187,35 @@
     </view>
   </view>
 
-  <!-- 高清大图鉴赏弹窗 -->
-  <view wx:if="{{previewModal.visible}}" class="mask" bindtap="onClosePreviewModal">
-    <view class="preview-box" catchtap="noop">
+  <!-- 高清大图 + 清晰矢量效果文本鉴赏弹窗 -->
+  <view wx:if="{{previewModal.visible}}" class="mask preview-mask" bindtap="onClosePreviewModal">
+    <view class="preview-sheet" catchtap="noop">
       <view class="preview-card-wrap face-{{previewModal.card.rarity}}">
         <image class="preview-img" src="{{previewModal.card.img}}" mode="scaleToFill" />
+        <view class="ov-name lg {{previewModal.card.darkTitle ? 'light' : ''}}">{{previewModal.card.name}}</view>
+        <view class="ov-box lg">
+          <view class="ov-desc lg">{{previewModal.card.desc}}</view>
+          <view wx:if="{{previewModal.card.atkText}}" class="ov-atk lg">{{previewModal.card.atkText}}</view>
+        </view>
         <view class="rarity-tag big tag-{{previewModal.card.rarity}}">{{previewModal.card.rarity}}</view>
       </view>
-      <view class="preview-meta">
-        <text>卡号 #{{previewModal.card.id}}</text>
-        <text> · {{previewModal.card.type}}</text>
-        <text> · 持有 {{previewModal.card.count}} 张</text>
+
+      <view class="detail-panel">
+        <view class="bet detail-head">
+          <view class="detail-name">{{previewModal.card.name}}</view>
+          <view class="detail-own">持有 ×{{previewModal.card.count}}</view>
+        </view>
+        <view class="detail-type">{{previewModal.card.typeLine}}</view>
+        <scroll-view scroll-y="true" class="detail-scroll">
+          <view wx:if="{{previewModal.card.pdesc}}" class="detail-pdesc">
+            <text class="pdesc-label">【灵摆效果】</text>
+            <text>{{previewModal.card.pdesc}}</text>
+          </view>
+          <view class="detail-desc">{{previewModal.card.desc}}</view>
+        </scroll-view>
       </view>
-      <button class="btn-primary preview-close" bindtap="onClosePreviewModal">关闭大图</button>
+
+      <button class="btn-primary preview-close" bindtap="onClosePreviewModal">关闭</button>
     </view>
   </view>
 </view>

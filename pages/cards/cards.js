@@ -4,7 +4,8 @@ const {
   PACK_COST,
   SOURCE_TOTAL_COUNT,
   RARITY_META,
-  getCardImageUrl,
+  buildCatalogMap,
+  enrichCard,
 } = require('../../utils/cards');
 
 Page({
@@ -59,6 +60,7 @@ Page({
     const state = storage.getState();
     const cfg = storage.getConfig();
     const catalog = storage.getActiveCardCatalog();
+    const catalogMap = buildCatalogMap(catalog);
     const collection = state.cardCollection || {};
 
     const rarityCounts = { UR: 0, SR: 0, R: 0, N: 0 };
@@ -70,11 +72,7 @@ Page({
         const rarity = RARITY_META[entry.rarity] ? entry.rarity : 'N';
         rarityCounts[rarity] += 1;
         totalOwnedCopies += Number(entry.count) || 0;
-        return {
-          ...entry,
-          rarity,
-          img: getCardImageUrl(entry.id, cfg.cardImageBaseUrl),
-        };
+        return enrichCard({ ...entry, rarity }, catalogMap, cfg.cardImageBaseUrl);
       })
       .sort((a, b) => {
         const oa = (RARITY_META[a.rarity] || RARITY_META.N).order;
