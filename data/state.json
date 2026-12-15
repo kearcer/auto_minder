@@ -5,7 +5,7 @@
   "totalSpentCoins": 300,
   "totalChestsOpened": 6,
   "totalPacksOpened": 3,
-  "updatedAt": "2026-12-15T15:51:48+08:00",
+  "updatedAt": "2026-12-15T18:08:28+08:00",
   "reminders": [
     {
       "id": "rem_1797320904888_253b32",
@@ -13,14 +13,14 @@
       "note": "",
       "date": "2026-12-15",
       "time": "15:50",
-      "status": "pending",
+      "status": "pushed",
       "ackToken": "060cd40d6f4c372e",
       "createdAt": "2026-12-15T15:48:24+08:00",
-      "pushedAt": null,
+      "pushedAt": "2026-12-15T18:08:28+08:00",
       "openedAt": null,
       "chestOpenedAt": null,
       "rewardCoins": null,
-      "pushMessageId": null,
+      "pushMessageId": "e568afbe72324f5aa53f14777712f1bb",
       "ackViaRelay": false
     }
   ],
