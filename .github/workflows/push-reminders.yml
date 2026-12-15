@@ -2,9 +2,8 @@ name: Push Due Reminders
 
 on:
   schedule:
-    # Runs once every hour at :07 (avoids :00 global GitHub Actions peak congestion; ~744 min/month < 2,000 free quota).
-    # If your repo is public (unlimited Actions minutes), you may change this to '*/15 * * * *'.
-    - cron: '7 * * * *'
+    # Runs every 20 min during Beijing daytime 07:13-23:53 (UTC 23 & 00-15), ~1,581 min/month (< 2,000 private repo free quota).
+    - cron: '13,33,53 0-15,23 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -37,9 +36,9 @@ jobs:
 
       - name: Check and push due reminders via PushPlus
         env:
-          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
-          ACK_BASE_URL: ${{ secrets.ACK_BASE_URL }}
-          ACK_SECRET: ${{ secrets.ACK_SECRET }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN || secrets.PLUSPLUS_TOKEN || vars.PUSHPLUS_TOKEN || vars.PLUSPLUS_TOKEN }}
+          ACK_BASE_URL: ${{ secrets.ACK_BASE_URL || vars.ACK_BASE_URL }}
+          ACK_SECRET: ${{ secrets.ACK_SECRET || vars.ACK_SECRET }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
           FORCE_ID: ${{ github.event.inputs.force_id }}
         run: |
