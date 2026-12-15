@@ -2,9 +2,9 @@ name: Push Due Reminders
 
 on:
   schedule:
-    # Runs once every hour (~744 min/month, safely within GitHub Free private repo 2,000 min/month quota).
+    # Runs once every hour at :07 (avoids :00 global GitHub Actions peak congestion; ~744 min/month < 2,000 free quota).
     # If your repo is public (unlimited Actions minutes), you may change this to '*/15 * * * *'.
-    - cron: '0 * * * *'
+    - cron: '7 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
