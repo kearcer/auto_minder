@@ -36,7 +36,7 @@ jobs:
 
       - name: Check and push due reminders via PushPlus
         env:
-          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN || secrets.PLUSPLUS_TOKEN || vars.PUSHPLUS_TOKEN || vars.PLUSPLUS_TOKEN }}
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN || secrets.AUTO_REMINDER || secrets.PLUSPLUS_TOKEN || vars.PUSHPLUS_TOKEN || vars.AUTO_REMINDER }}
           ACK_BASE_URL: ${{ secrets.ACK_BASE_URL || vars.ACK_BASE_URL }}
           ACK_SECRET: ${{ secrets.ACK_SECRET || vars.ACK_SECRET }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
