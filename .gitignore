@@ -1,24 +1,13 @@
-# Local secrets and developer settings
-.env
-.env.*
-*.local
-.dev.vars
-
-# Python
-__pycache__/
-*.py[cod]
-.pytest_cache/
-.venv/
-
-# Node / Relay build artifacts
-node_modules/
-.wrangler/
-.vercel/
+# Build outputs & signing secrets (NEVER commit keystore or 80 MB card binaries to git)
+build/
 dist/
+keystore/
+assets/cards/
 
 # OS / IDE
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
-project.private.config.json
+__pycache__/
+*.pyc

@@ -1,0 +1,195 @@
+name: Build & Release Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'AndroidManifest.xml'
+      - 'src/**'
+      - 'res/**'
+      - 'assets/www/**'
+      - 'scripts/**'
+      - '.github/workflows/android-release.yml'
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Optional version name (e.g. 1.3.0; leave empty for auto 1.2.<run_number>)'
+        required: false
+        default: ''
+      release_notes:
+        description: 'Optional release changelog shown inside the Android app'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache 10,809-card bundle
+        id: cards-cache
+        uses: actions/cache@v4
+        with:
+          path: .cards-cache/cards-bundle.zip
+          key: cards-bundle-v1
+
+      - name: Download cards-bundle.zip from cards-v1 release
+        if: steps.cards-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .cards-cache
+          if ! gh release download cards-v1 -p cards-bundle.zip -D .cards-cache; then
+            echo "::error::Missing release tag 'cards-v1' with asset 'cards-bundle.zip'. Upload dist/cards-bundle.zip once to tag 'cards-v1' (marked as prerelease) and re-run."
+            exit 1
+          fi
+
+      - name: Unpack cards into assets/cards
+        run: |
+          mkdir -p assets/cards
+          unzip -q -o .cards-cache/cards-bundle.zip -d assets/cards
+          echo "Unpacked card files: $(ls assets/cards | wc -l)"
+
+      - name: Compute version and patch manifest
+        id: ver
+        env:
+          INPUT_VER: ${{ github.event.inputs.version_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUM: ${{ github.run_number }}
+        run: |
+          VERSION_CODE=$((10 + RUN_NUM))
+          if [ -n "$INPUT_VER" ]; then
+            VERSION_NAME="${INPUT_VER#v}"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            VERSION_NAME="${REF_NAME#v}"
+          else
+            VERSION_NAME="1.2.${RUN_NUM}"
+          fi
+          TAG_NAME="v${VERSION_NAME}"
+
+          python3 - "$VERSION_CODE" "$VERSION_NAME" <<'PY'
+          import re, sys
+          code, name = sys.argv[1], sys.argv[2]
+          with open("AndroidManifest.xml", "r", encoding="utf-8") as f:
+              m = f.read()
+          m = re.sub(r'android:versionCode="\d+"', f'android:versionCode="{code}"', m)
+          m = re.sub(r'android:versionName="[^"]+"', f'android:versionName="{name}"', m)
+          with open("AndroidManifest.xml", "w", encoding="utf-8") as f:
+              f.write(m)
+
+          with open("assets/www/app.js", "r", encoding="utf-8") as f:
+              js = f.read()
+          js = re.sub(r"const APP_VERSION = '[^']+';", f"const APP_VERSION = '{name}';", js, count=1)
+          with open("assets/www/app.js", "w", encoding="utf-8") as f:
+              f.write(js)
+          PY
+
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "Building Auto Minder ${TAG_NAME} (versionCode=${VERSION_CODE})"
+
+      - name: Build & sign Android APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS || 'autominder2026' }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'autominder' }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BT_DIR="$(ls -d "$SDK"/build-tools/* | sort -V | tail -n 1)"
+          PLATFORM_JAR="$(ls "$SDK"/platforms/android-*/android.jar | sort -V | tail -n 1)"
+          echo "Using build-tools: $BT_DIR"
+          echo "Using platform jar: $PLATFORM_JAR"
+
+          rm -rf build dist
+          mkdir -p build/gen build/classes build/dex dist keystore
+
+          "$BT_DIR/aapt2" compile --dir res -o build/res.zip
+          "$BT_DIR/aapt2" link \
+            -I "$PLATFORM_JAR" \
+            --manifest AndroidManifest.xml \
+            -A assets \
+            -0 .webp \
+            -0 .jpg \
+            --java build/gen \
+            -o build/unsigned.apk \
+            build/res.zip \
+            --auto-add-overlay
+
+          find src build/gen -name '*.java' > build/sources.txt
+          javac -source 8 -target 8 -encoding UTF-8 -Xlint:-options \
+            -classpath "$PLATFORM_JAR" -d build/classes @build/sources.txt
+
+          find build/classes -name '*.class' > build/classes.txt
+          "$BT_DIR/d8" --lib "$PLATFORM_JAR" --min-api 24 --output build/dex $(cat build/classes.txt)
+
+          python3 -c 'import zipfile
+          with zipfile.ZipFile("build/unsigned.apk", "a", compression=zipfile.ZIP_DEFLATED) as zf:
+              zf.write("build/dex/classes.dex", "classes.dex")'
+
+          "$BT_DIR/zipalign" -f -p 4 build/unsigned.apk build/aligned.apk
+
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Secret ANDROID_KEYSTORE_BASE64 is required so CI APKs share your exact signing key for overwrite-install!"
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > keystore/auto-minder.jks
+
+          "$BT_DIR/apksigner" sign \
+            --ks keystore/auto-minder.jks \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$KS_PASS" \
+            --out dist/auto-minder.apk \
+            build/aligned.apk
+
+          "$BT_DIR/apksigner" verify --print-certs dist/auto-minder.apk
+          ls -lh dist/auto-minder.apk
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ steps.ver.outputs.tag_name }}
+          VERSION_CODE: ${{ steps.ver.outputs.version_code }}
+          CUSTOM_NOTES: ${{ github.event.inputs.release_notes }}
+        run: |
+          COMMIT_MSG="$(git log -1 --pretty=%s)"
+          NOTES="${CUSTOM_NOTES:-$COMMIT_MSG}"
+          cat > build/release-notes.md <<EOF
+          <!-- versionCode:${VERSION_CODE} -->
+          ${NOTES}
+
+          - 安装方式：在手机 Auto Minder「设置 → 在线检查更新」一键下载覆盖安装
+          - 内置卡池：10,809 张游戏王中文高清实卡（离线即用）
+          EOF
+
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" dist/auto-minder.apk --clobber
+            gh release edit "$TAG_NAME" --notes-file build/release-notes.md --latest
+          else
+            gh release create "$TAG_NAME" dist/auto-minder.apk \
+              --title "Auto Minder ${TAG_NAME}" \
+              --notes-file build/release-notes.md \
+              --latest
+          fi

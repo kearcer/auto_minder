@@ -1,0 +1,380 @@
+package com.kearcer.autominder;
+
+import android.annotation.SuppressLint;
+import android.app.Activity;
+import android.app.NotificationManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.PowerManager;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.provider.Settings;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+import java.io.InputStream;
+import java.lang.ref.WeakReference;
+
+public class MainActivity extends Activity {
+    private static final String APP_HOST = "appassets.local";
+    private static final String START_URL = "https://" + APP_HOST + "/www/index.html";
+    private static WeakReference<MainActivity> liveInstance = new WeakReference<MainActivity>(null);
+
+    private WebView webView;
+    private volatile String pendingUnlockId = "";
+
+    @SuppressLint("SetJavaScriptEnabled")
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        liveInstance = new WeakReference<MainActivity>(this);
+
+        AlarmReceiver.ensureNotificationChannel(this);
+        handleUnlockIntent(getIntent());
+        AlarmScheduler.rescheduleAll(this);
+
+        webView = new WebView(this);
+        setContentView(webView);
+
+        WebSettings settings = webView.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setAllowFileAccess(false);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+
+        webView.addJavascriptInterface(new AndroidBridge(), "AndroidBridge");
+        webView.setWebViewClient(new LocalAssetWebViewClient());
+        webView.loadUrl(START_URL);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        String unlockedId = handleUnlockIntent(intent);
+        if (unlockedId != null && !unlockedId.isEmpty()) {
+            dispatchJsRefresh(unlockedId);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        liveInstance = new WeakReference<MainActivity>(this);
+        dispatchJsRefresh("");
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (webView != null) {
+            webView.evaluateJavascript(
+                "(function(){ return window.handleAndroidBack ? window.handleAndroidBack() : false; })()",
+                new ValueCallback<String>() {
+                    @Override
+                    public void onReceiveValue(String value) {
+                        if (!"true".equals(value)) {
+                            MainActivity.super.onBackPressed();
+                        }
+                    }
+                }
+            );
+        } else {
+            super.onBackPressed();
+        }
+    }
+
+    private String handleUnlockIntent(Intent intent) {
+        if (intent == null) return "";
+        String id = intent.getStringExtra("unlock_reminder_id");
+        if (id != null && !id.trim().isEmpty()) {
+            StateStore.markReminderChestReady(this, id.trim());
+            pendingUnlockId = id.trim();
+            intent.removeExtra("unlock_reminder_id");
+            return id.trim();
+        }
+        return "";
+    }
+
+    public static void notifyLiveRefresh(String reminderId) {
+        final MainActivity act = liveInstance.get();
+        if (act != null && !act.isFinishing()) {
+            act.runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    act.dispatchJsRefresh("");
+                }
+            });
+        }
+    }
+
+    private void dispatchJsRefresh(String unlockedId) {
+        if (webView == null) return;
+        final String safeId = unlockedId == null ? "" : unlockedId.replace("'", "");
+        webView.post(new Runnable() {
+            @Override
+            public void run() {
+                webView.evaluateJavascript(
+                    "if (window.onNativeStateRefresh) { window.onNativeStateRefresh('" + safeId + "'); }",
+                    null
+                );
+            }
+        });
+    }
+
+    private class LocalAssetWebViewClient extends WebViewClient {
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            if (uri != null && APP_HOST.equals(uri.getHost())) {
+                String path = uri.getPath();
+                if (path != null && path.startsWith("/")) {
+                    path = path.substring(1);
+                }
+                if (path == null || path.isEmpty()) {
+                    path = "www/index.html";
+                }
+                try {
+                    InputStream is = getAssets().open(path);
+                    String mime = guessMime(path);
+                    String encoding = mime.startsWith("text/") || mime.contains("json") || mime.contains("javascript")
+                        ? "UTF-8" : null;
+                    return new WebResourceResponse(mime, encoding, is);
+                } catch (Exception e) {
+                    return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", null, null);
+                }
+            }
+            return super.shouldInterceptRequest(view, request);
+        }
+
+        private String guessMime(String path) {
+            String lower = path.toLowerCase();
+            if (lower.endsWith(".html")) return "text/html";
+            if (lower.endsWith(".css")) return "text/css";
+            if (lower.endsWith(".js")) return "application/javascript";
+            if (lower.endsWith(".json")) return "application/json";
+            if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+            if (lower.endsWith(".png")) return "image/png";
+            if (lower.endsWith(".webp")) return "image/webp";
+            if (lower.endsWith(".svg")) return "image/svg+xml";
+            return "application/octet-stream";
+        }
+    }
+
+    private class AndroidBridge {
+        @JavascriptInterface
+        public String getState() {
+            return StateStore.readStateJson(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void saveState(String json) {
+            StateStore.writeStateJson(MainActivity.this, json);
+            AlarmScheduler.rescheduleAll(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String getConfig() {
+            return StateStore.readConfigJson(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public void saveConfig(String json) {
+            StateStore.writeConfigJson(MainActivity.this, json);
+        }
+
+        @JavascriptInterface
+        public void cancelAlarm(String reminderId) {
+            AlarmScheduler.cancel(MainActivity.this, reminderId);
+        }
+
+        @JavascriptInterface
+        public void syncAlarms() {
+            AlarmScheduler.rescheduleAll(MainActivity.this);
+        }
+
+        @JavascriptInterface
+        public String consumePendingUnlockId() {
+            String val = pendingUnlockId;
+            pendingUnlockId = "";
+            return val != null ? val : "";
+        }
+
+        @JavascriptInterface
+        public void scheduleQuickTest(String reminderId, String title, String note, int delaySeconds) {
+            long fireAt = System.currentTimeMillis() + Math.max(2, delaySeconds) * 1000L;
+            AlarmScheduler.schedule(MainActivity.this, reminderId, title, note, fireAt);
+        }
+
+        @JavascriptInterface
+        public String getPermissionStatus() {
+            JSONObject obj = new JSONObject();
+            try {
+                NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                boolean notifOk = nm != null && nm.areNotificationsEnabled();
+                PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                boolean batteryOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
+                    || (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName()));
+                obj.put("notificationsEnabled", notifOk);
+                obj.put("ignoringBatteryOptimizations", batteryOk);
+                obj.put("sdkInt", Build.VERSION.SDK_INT);
+            } catch (Exception ignored) {}
+            return obj.toString();
+        }
+
+        @JavascriptInterface
+        public void openNotificationSettings() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent intent = new Intent();
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            intent.setAction(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+                            intent.putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
+                        } else {
+                            intent.setAction(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                            intent.setData(Uri.parse("package:" + getPackageName()));
+                        }
+                        startActivity(intent);
+                    } catch (Exception ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openBatterySettings() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                            intent.setData(Uri.parse("package:" + getPackageName()));
+                            startActivity(intent);
+                            return;
+                        }
+                    } catch (Exception ignored) {}
+                    try {
+                        Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                        fallback.setData(Uri.parse("package:" + getPackageName()));
+                        startActivity(fallback);
+                    } catch (Exception ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void vibrate(int ms) {
+            try {
+                Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                if (v == null) return;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    v.vibrate(VibrationEffect.createOneShot(Math.max(15, ms), VibrationEffect.DEFAULT_AMPLITUDE));
+                } else {
+                    //noinspection deprecation
+                    v.vibrate(Math.max(15, ms));
+                }
+            } catch (Exception ignored) {}
+        }
+
+        @JavascriptInterface
+        public void copyToClipboard(final String text) {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(ClipData.newPlainText("AutoMinderBackup", text));
+                        }
+                    } catch (Exception ignored) {}
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String getAppVersionInfo() {
+            return AppUpdater.getInstalledVersion(MainActivity.this).toString();
+        }
+
+        @JavascriptInterface
+        public void checkForUpdate(final String owner, final String repo, final String token) {
+            new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    final JSONObject res = AppUpdater.checkLatestRelease(MainActivity.this, owner, repo, token);
+                    final String jsonLiteral = JSONObject.quote(res.toString());
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            webView.evaluateJavascript(
+                                "if (window.onUpdateCheckResult) { window.onUpdateCheckResult(JSON.parse(" + jsonLiteral + ")); }",
+                                null
+                            );
+                        }
+                    });
+                }
+            }).start();
+        }
+
+        @JavascriptInterface
+        public void downloadAndInstallUpdate(
+            final String browserUrl,
+            final String apiAssetUrl,
+            final String token,
+            final String mirrorPrefix
+        ) {
+            AppUpdater.downloadAndInstall(
+                MainActivity.this,
+                browserUrl,
+                apiAssetUrl,
+                token,
+                mirrorPrefix,
+                new AppUpdater.ProgressCallback() {
+                    @Override
+                    public void onProgress(final int percent, final long downloadedBytes, final long totalBytes) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                webView.evaluateJavascript(
+                                    "if (window.onUpdateDownloadProgress) { window.onUpdateDownloadProgress("
+                                        + percent + "," + downloadedBytes + "," + totalBytes + "); }",
+                                    null
+                                );
+                            }
+                        });
+                    }
+
+                    @Override
+                    public void onDone(final boolean ok, final String message) {
+                        final String msgLiteral = JSONObject.quote(message != null ? message : "");
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                webView.evaluateJavascript(
+                                    "if (window.onUpdateDownloadDone) { window.onUpdateDownloadDone("
+                                        + (ok ? "true" : "false") + "," + msgLiteral + "); }",
+                                    null
+                                );
+                            }
+                        });
+                    }
+                }
+            );
+        }
+    }
+}
