@@ -36,7 +36,7 @@ public final class StateStore {
 
     public static String defaultConfigJson() {
         return "{\"defaultTime\":\"08:00\",\"lastTab\":\"home\",\"lastHomeFilter\":\"all\",\"lastAlbumFilter\":\"ALL\","
-            + "\"updateOwner\":\"kearcer\",\"updateRepo\":\"auto_minder\",\"updateToken\":\"\"}";
+            + "\"updateOwner\":\"kearcer\",\"updateRepo\":\"auto_minder\"}";
     }
 
     public static String readStateJson(Context context) {

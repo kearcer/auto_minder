@@ -57,7 +57,6 @@
       lastAlbumFilter: 'ALL',
       updateOwner: 'kearcer',
       updateRepo: 'auto_minder',
-      updateToken: '',
     };
     try {
       const raw = hasNative ? window.AndroidBridge.getConfig() : localStorage.getItem('am_cfg');
@@ -1163,7 +1162,6 @@
       bridgeSaveConfig({
         updateOwner: document.getElementById('cfg-update-owner').value.trim() || 'kearcer',
         updateRepo: document.getElementById('cfg-update-repo').value.trim() || 'auto_minder',
-        updateToken: document.getElementById('cfg-update-token').value.trim(),
       });
       showToast('更新源配置已保存');
     });
@@ -1171,8 +1169,7 @@
     document.getElementById('btn-check-update').addEventListener('click', () => {
       const owner = document.getElementById('cfg-update-owner').value.trim() || 'kearcer';
       const repo = document.getElementById('cfg-update-repo').value.trim() || 'auto_minder';
-      const token = document.getElementById('cfg-update-token').value.trim();
-      bridgeSaveConfig({ updateOwner: owner, updateRepo: repo, updateToken: token });
+      bridgeSaveConfig({ updateOwner: owner, updateRepo: repo });
       if (!hasNative) {
         showToast('仅在安卓真机上支持在线覆盖升级');
         return;
@@ -1180,7 +1177,7 @@
       const btn = document.getElementById('btn-check-update');
       btn.disabled = true;
       btn.textContent = '正在检查 GitHub Releases...';
-      window.AndroidBridge.checkForUpdate(owner, repo, token);
+      window.AndroidBridge.checkForUpdate(owner, repo);
     });
 
     document.getElementById('btn-install-update').addEventListener('click', () => {
@@ -1193,13 +1190,7 @@
       document.getElementById('update-progress-wrap').classList.remove('hidden');
       document.getElementById('update-progress-bar').style.width = '2%';
       document.getElementById('update-progress-text').textContent = '连接 GitHub 下载中...';
-      const token = document.getElementById('cfg-update-token').value.trim();
-      window.AndroidBridge.downloadAndInstallUpdate(
-        latestReleaseInfo.apkBrowserUrl || '',
-        latestReleaseInfo.apkApiUrl || '',
-        token,
-        ''
-      );
+      window.AndroidBridge.downloadAndInstallUpdate(latestReleaseInfo.apkBrowserUrl || '');
     });
 
     // Backup & Import
@@ -1242,7 +1233,6 @@
     document.getElementById('cfg-default-time').value = config.defaultTime || '08:00';
     document.getElementById('cfg-update-owner').value = config.updateOwner || 'kearcer';
     document.getElementById('cfg-update-repo').value = config.updateRepo || 'auto_minder';
-    document.getElementById('cfg-update-token').value = config.updateToken || '';
 
     if (hasNative && window.AndroidBridge.getAppVersionInfo) {
       try {

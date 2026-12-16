@@ -312,11 +312,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void checkForUpdate(final String owner, final String repo, final String token) {
+        public void checkForUpdate(final String owner, final String repo) {
             new Thread(new Runnable() {
                 @Override
                 public void run() {
-                    final JSONObject res = AppUpdater.checkLatestRelease(MainActivity.this, owner, repo, token);
+                    final JSONObject res = AppUpdater.checkLatestRelease(MainActivity.this, owner, repo);
                     final String jsonLiteral = JSONObject.quote(res.toString());
                     runOnUiThread(new Runnable() {
                         @Override
@@ -332,18 +332,10 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void downloadAndInstallUpdate(
-            final String browserUrl,
-            final String apiAssetUrl,
-            final String token,
-            final String mirrorPrefix
-        ) {
+        public void downloadAndInstallUpdate(final String browserUrl) {
             AppUpdater.downloadAndInstall(
                 MainActivity.this,
                 browserUrl,
-                apiAssetUrl,
-                token,
-                mirrorPrefix,
                 new AppUpdater.ProgressCallback() {
                     @Override
                     public void onProgress(final int percent, final long downloadedBytes, final long totalBytes) {

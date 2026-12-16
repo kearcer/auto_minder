@@ -24,7 +24,7 @@
      ```
    - 在 `https://github.com/kearcer/auto_minder/settings/secrets/actions` 新建 Repository Secret `ANDROID_KEYSTORE_BASE64`，粘贴即可。
 
-*(提示：若本仓库保持 Private 私有，请在 App「设置 → 在线检查更新」里填入你的 GitHub PAT；若将仓库改为 Public 公开，则 App 检查更新和下载完全免 PAT 且 Actions 无月额度限制。)*
+*(本仓库已设为 Public 公开，App 内「设置 → 在线检查更新」免填任何 Token 即可直接检查与覆盖安装，且 GitHub Actions 免费无月额度限制。)*
 
 ---
 
