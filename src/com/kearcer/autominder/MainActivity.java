@@ -228,11 +228,45 @@ public class MainActivity extends Activity {
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
                 boolean batteryOk = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
                     || (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName()));
+                boolean exactAlarmOk = AlarmScheduler.canScheduleExactAlarmsCompat(MainActivity.this);
                 obj.put("notificationsEnabled", notifOk);
                 obj.put("ignoringBatteryOptimizations", batteryOk);
+                obj.put("exactAlarmAllowed", exactAlarmOk);
                 obj.put("sdkInt", Build.VERSION.SDK_INT);
             } catch (Exception ignored) {}
             return obj.toString();
+        }
+
+        @JavascriptInterface
+        public void openExactAlarmSettings() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        if (Build.VERSION.SDK_INT >= 31) {
+                            Intent intent = new Intent("android.settings.REQUEST_SCHEDULE_EXACT_ALARM");
+                            intent.setData(Uri.parse("package:" + getPackageName()));
+                            startActivity(intent);
+                            return;
+                        }
+                    } catch (Exception ignored) {}
+                    openAppDetailsSettings();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void openAppDetailsSettings() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                        intent.setData(Uri.parse("package:" + getPackageName()));
+                        startActivity(intent);
+                    } catch (Exception ignored) {}
+                }
+            });
         }
 
         @JavascriptInterface

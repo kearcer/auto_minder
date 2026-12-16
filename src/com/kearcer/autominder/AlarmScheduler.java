@@ -8,6 +8,7 @@ import android.os.Build;
 
 import org.json.JSONObject;
 
+import java.lang.reflect.Method;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.List;
@@ -21,6 +22,19 @@ public final class AlarmScheduler {
     public static int requestCodeFor(String reminderId) {
         if (reminderId == null) return 1;
         return (reminderId.hashCode() & 0x7fffffff);
+    }
+
+    public static boolean canScheduleExactAlarmsCompat(Context context) {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return false;
+        try {
+            Method m = AlarmManager.class.getMethod("canScheduleExactAlarms");
+            Object res = m.invoke(am);
+            return Boolean.TRUE.equals(res);
+        } catch (Exception e) {
+            return true;
+        }
     }
 
     public static long parseLocalScheduleMillis(String dateStr, String timeStr) {
@@ -48,20 +62,30 @@ public final class AlarmScheduler {
         intent.putExtra("reminder_note", note != null ? note : "");
 
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | FLAG_IMMUTABLE_COMPAT;
-        PendingIntent pi = PendingIntent.getBroadcast(context, requestCodeFor(reminderId), intent, flags);
+        PendingIntent firePi = PendingIntent.getBroadcast(context, requestCodeFor(reminderId), intent, flags);
+
+        Intent showIntent = new Intent(context, MainActivity.class);
+        showIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent showPi = PendingIntent.getActivity(context, requestCodeFor(reminderId), showIntent, flags);
 
         long fireAt = Math.max(triggerAtMillis, System.currentTimeMillis() + 1500L);
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pi);
-            } else {
-                am.setExact(AlarmManager.RTC_WAKEUP, fireAt, pi);
-            }
+            // Prefer setAlarmClock (highest Android alarm priority, immune to Doze & OEM batching)
+            AlarmManager.AlarmClockInfo clockInfo = new AlarmManager.AlarmClockInfo(fireAt, showPi);
+            am.setAlarmClock(clockInfo, firePi);
         } catch (SecurityException se) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pi);
-            } else {
-                am.set(AlarmManager.RTC_WAKEUP, fireAt, pi);
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, firePi);
+                } else {
+                    am.setExact(AlarmManager.RTC_WAKEUP, fireAt, firePi);
+                }
+            } catch (SecurityException se2) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, firePi);
+                } else {
+                    am.set(AlarmManager.RTC_WAKEUP, fireAt, firePi);
+                }
             }
         }
     }

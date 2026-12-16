@@ -525,8 +525,9 @@
       const perm = JSON.parse(window.AndroidBridge.getPermissionStatus());
       document.getElementById('perm-notif-status').textContent = perm.notificationsEnabled ? '✅ 已开启' : '⚠️ 未开启（点击右侧开启）';
       document.getElementById('perm-battery-status').textContent = perm.ignoringBatteryOptimizations ? '✅ 已加入电池白名单' : '⚠️ 建议设为无限制防杀后台';
+      document.getElementById('perm-alarm-status').textContent = perm.exactAlarmAllowed !== false ? '✅ 已允许精准闹钟' : '⚠️ 未开启（必须开启才能准点响）';
       const banner = document.getElementById('perm-banner');
-      banner.classList.toggle('hidden', perm.notificationsEnabled && perm.ignoringBatteryOptimizations);
+      banner.classList.toggle('hidden', perm.notificationsEnabled && perm.ignoringBatteryOptimizations && perm.exactAlarmAllowed !== false);
     } catch (_) {}
   }
 
@@ -1081,6 +1082,12 @@
     });
     document.getElementById('btn-open-battery').addEventListener('click', () => {
       if (hasNative) window.AndroidBridge.openBatterySettings();
+    });
+    document.getElementById('btn-open-alarm').addEventListener('click', () => {
+      if (hasNative && window.AndroidBridge.openExactAlarmSettings) window.AndroidBridge.openExactAlarmSettings();
+    });
+    document.getElementById('btn-open-details').addEventListener('click', () => {
+      if (hasNative && window.AndroidBridge.openAppDetailsSettings) window.AndroidBridge.openAppDetailsSettings();
     });
     document.getElementById('btn-test-notif-3s').addEventListener('click', triggerThreeSecNotificationTest);
     document.getElementById('btn-demo-1').addEventListener('click', () => createDemoChests(1));

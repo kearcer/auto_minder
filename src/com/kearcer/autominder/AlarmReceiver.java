@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.os.PowerManager;
 
 import org.json.JSONObject;
 
@@ -17,18 +18,33 @@ public class AlarmReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        String reminderId = intent.getStringExtra("reminder_id");
-        String fallbackTitle = intent.getStringExtra("reminder_title");
-        String fallbackNote = intent.getStringExtra("reminder_note");
-        if (reminderId == null || reminderId.isEmpty()) return;
+        PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        PowerManager.WakeLock wl = null;
+        try {
+            if (pm != null) {
+                wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "AutoMinder:AlarmWake");
+                wl.acquire(5000L);
+            }
 
-        JSONObject updated = StateStore.markReminderPushed(context, reminderId);
-        String title = updated != null ? updated.optString("title", fallbackTitle) : fallbackTitle;
-        String note = updated != null ? updated.optString("note", fallbackNote) : fallbackNote;
-        if (title == null || title.isEmpty()) title = "待办提醒";
+            String reminderId = intent.getStringExtra("reminder_id");
+            String fallbackTitle = intent.getStringExtra("reminder_title");
+            String fallbackNote = intent.getStringExtra("reminder_note");
+            if (reminderId == null || reminderId.isEmpty()) return;
 
-        showNotification(context, reminderId, title, note);
-        MainActivity.notifyLiveRefresh(reminderId);
+            JSONObject updated = StateStore.markReminderPushed(context, reminderId);
+            String title = updated != null ? updated.optString("title", fallbackTitle) : fallbackTitle;
+            String note = updated != null ? updated.optString("note", fallbackNote) : fallbackNote;
+            if (title == null || title.isEmpty()) title = "待办提醒";
+
+            showNotification(context, reminderId, title, note);
+            MainActivity.notifyLiveRefresh(reminderId);
+        } finally {
+            if (wl != null && wl.isHeld()) {
+                try {
+                    wl.release();
+                } catch (Exception ignored) {}
+            }
+        }
     }
 
     public static void ensureNotificationChannel(Context context) {
