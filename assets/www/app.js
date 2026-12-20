@@ -1,10 +1,11 @@
 (function () {
-  const APP_VERSION = '1.2.1';
+  const APP_VERSION = '1.3.0';
   const MIN_COINS = 30;
   const MAX_COINS = 100;
   const PACK_COST = 100;
   const CARDS_PER_PACK = 10;
   const ALBUM_PAGE_SIZE = 90;
+  const WHEEL_ITEM_HEIGHT = 44;
   const RARITY_ORDER = { UR: 0, SR: 1, R: 2, N: 3 };
 
   let catalog = [];
@@ -25,7 +26,23 @@
   let chestOpeningLock = false;
   let toastTimer = null;
 
-  // --- Bridge abstraction (works in Android WebView & desktop browser preview) ---
+  // Home & Edit time state (defaults to current time)
+  let homeSelectedTime = '';
+  let homeTimeTouchedByUser = false;
+  let editingReminderId = '';
+  let editSelectedTime = '';
+
+  // Wheel picker state
+  let wheelTargetMode = 'home'; // 'home' | 'edit'
+  let wheelHour = 8;
+  let wheelMinute = 0;
+  let wheelScrollTimerH = null;
+  let wheelScrollTimerM = null;
+
+  // Lazy rendering dirty flags per tab (battery & CPU optimization)
+  const dirtyTabs = { home: true, cards: true, treasury: true, settings: true };
+
+  // --- Bridge abstraction ---
   const hasNative = typeof window.AndroidBridge !== 'undefined';
 
   function bridgeGetState() {
@@ -37,26 +54,32 @@
     }
   }
 
-  function bridgeSaveState(nextState) {
+  function bridgeSaveState(nextState, syncAlarms) {
     const clean = normalizeState(nextState);
     const str = JSON.stringify(clean);
     if (hasNative) {
-      window.AndroidBridge.saveState(str);
+      if (syncAlarms === false && window.AndroidBridge.saveStateQuiet) {
+        window.AndroidBridge.saveStateQuiet(str);
+      } else {
+        window.AndroidBridge.saveState(str);
+      }
     } else {
       localStorage.setItem('am_state', str);
     }
     state = clean;
+    markAllTabsDirty();
     return clean;
   }
 
   function bridgeGetConfig() {
     const def = {
-      defaultTime: '08:00',
       lastTab: 'home',
       lastHomeFilter: 'all',
       lastAlbumFilter: 'ALL',
       updateOwner: 'kearcer',
       updateRepo: 'auto_minder',
+      chestNagEnabled: true,
+      chestNagQuietNight: false,
     };
     try {
       const raw = hasNative ? window.AndroidBridge.getConfig() : localStorage.getItem('am_cfg');
@@ -66,11 +89,15 @@
     }
   }
 
-  function bridgeSaveConfig(partialOrFull) {
+  function bridgeSaveConfig(partialOrFull, syncAlarms) {
     const merged = { ...(config || bridgeGetConfig()), ...(partialOrFull || {}) };
     const str = JSON.stringify(merged);
     if (hasNative) {
-      window.AndroidBridge.saveConfig(str);
+      if (syncAlarms === false && window.AndroidBridge.saveConfigQuiet) {
+        window.AndroidBridge.saveConfigQuiet(str);
+      } else {
+        window.AndroidBridge.saveConfig(str);
+      }
     } else {
       localStorage.setItem('am_cfg', str);
     }
@@ -80,7 +107,7 @@
 
   function vibrate(ms) {
     if (hasNative && window.AndroidBridge.vibrate) {
-      window.AndroidBridge.vibrate(ms || 30);
+      window.AndroidBridge.vibrate(ms || 25);
     }
   }
 
@@ -92,6 +119,11 @@
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
   }
 
+  function currentHM(offsetMinutes) {
+    const d = new Date(Date.now() + (offsetMinutes || 0) * 60000);
+    return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
   function nowIso() {
     const d = new Date();
     return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}+08:00`;
@@ -101,6 +133,12 @@
     if (!iso) return '';
     const m = String(iso).match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/);
     return m ? `${m[1]} ${m[2]}` : String(iso).slice(0, 16).replace('T', ' ');
+  }
+
+  function formatMillisHM(ms) {
+    if (!ms || ms <= 0) return '';
+    const d = new Date(ms);
+    return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   }
 
   function parseLocalMillis(dateStr, timeStr) {
@@ -287,13 +325,122 @@
     `;
   }
 
-  // --- Rendering ---
-  function renderAll() {
-    renderHome();
-    renderCardsPage();
-    renderTreasury();
-    renderSettingsPermissions();
-    renderBugList();
+  // --- Sliding Wheel Time Picker ---
+  function initWheelDom() {
+    const hourEl = document.getElementById('wheel-hour');
+    const minEl = document.getElementById('wheel-minute');
+    let hHtml = '';
+    for (let h = 0; h < 24; h++) {
+      hHtml += `<div class="wheel-item" data-val="${h}">${pad2(h)}时</div>`;
+    }
+    let mHtml = '';
+    for (let m = 0; m < 60; m++) {
+      mHtml += `<div class="wheel-item" data-val="${m}">${pad2(m)}分</div>`;
+    }
+    hourEl.innerHTML = hHtml;
+    minEl.innerHTML = mHtml;
+
+    hourEl.addEventListener('scroll', () => {
+      const idx = Math.max(0, Math.min(23, Math.round(hourEl.scrollTop / WHEEL_ITEM_HEIGHT)));
+      if (idx !== wheelHour) {
+        wheelHour = idx;
+        highlightWheelCol(hourEl, wheelHour);
+        vibrate(8);
+      }
+      clearTimeout(wheelScrollTimerH);
+      wheelScrollTimerH = setTimeout(() => {
+        hourEl.scrollTo({ top: wheelHour * WHEEL_ITEM_HEIGHT, behavior: 'smooth' });
+      }, 110);
+    }, { passive: true });
+
+    minEl.addEventListener('scroll', () => {
+      const idx = Math.max(0, Math.min(59, Math.round(minEl.scrollTop / WHEEL_ITEM_HEIGHT)));
+      if (idx !== wheelMinute) {
+        wheelMinute = idx;
+        highlightWheelCol(minEl, wheelMinute);
+        vibrate(8);
+      }
+      clearTimeout(wheelScrollTimerM);
+      wheelScrollTimerM = setTimeout(() => {
+        minEl.scrollTo({ top: wheelMinute * WHEEL_ITEM_HEIGHT, behavior: 'smooth' });
+      }, 110);
+    }, { passive: true });
+
+    hourEl.addEventListener('click', (e) => {
+      const item = e.target.closest('.wheel-item');
+      if (!item) return;
+      wheelHour = Number(item.dataset.val);
+      scrollWheelTo(hourEl, wheelHour, true);
+    });
+
+    minEl.addEventListener('click', (e) => {
+      const item = e.target.closest('.wheel-item');
+      if (!item) return;
+      wheelMinute = Number(item.dataset.val);
+      scrollWheelTo(minEl, wheelMinute, true);
+    });
+  }
+
+  function highlightWheelCol(colEl, val) {
+    const items = colEl.children;
+    for (let i = 0; i < items.length; i++) {
+      items[i].classList.toggle('selected', i === val);
+    }
+  }
+
+  function scrollWheelTo(colEl, val, smooth) {
+    highlightWheelCol(colEl, val);
+    colEl.scrollTo({ top: val * WHEEL_ITEM_HEIGHT, behavior: smooth ? 'smooth' : 'auto' });
+  }
+
+  function openTimeWheel(mode, initialTimeStr) {
+    wheelTargetMode = mode;
+    const base = initialTimeStr || currentHM(0);
+    const m = String(base).match(/^(\d{2}):(\d{2})/);
+    wheelHour = m ? Math.max(0, Math.min(23, Number(m[1]))) : new Date().getHours();
+    wheelMinute = m ? Math.max(0, Math.min(59, Number(m[2]))) : new Date().getMinutes();
+
+    const modal = document.getElementById('time-wheel-modal');
+    modal.classList.remove('hidden');
+
+    requestAnimationFrame(() => {
+      scrollWheelTo(document.getElementById('wheel-hour'), wheelHour, false);
+      scrollWheelTo(document.getElementById('wheel-minute'), wheelMinute, false);
+    });
+  }
+
+  function applyHomeDefaultCurrentTime(force) {
+    const titleEmpty = !document.getElementById('input-title').value.trim();
+    if (force || (!homeTimeTouchedByUser && titleEmpty)) {
+      document.getElementById('input-date').value = todayYMD();
+      homeSelectedTime = currentHM(0);
+      document.getElementById('input-time-display').textContent = homeSelectedTime;
+    }
+  }
+
+  // --- Lazy Rendering ---
+  function markAllTabsDirty() {
+    dirtyTabs.home = true;
+    dirtyTabs.cards = true;
+    dirtyTabs.treasury = true;
+    dirtyTabs.settings = true;
+  }
+
+  function renderActiveTab() {
+    if (activeTab === 'home' && dirtyTabs.home) {
+      renderHome();
+      dirtyTabs.home = false;
+    } else if (activeTab === 'cards' && dirtyTabs.cards) {
+      renderCardsPage();
+      dirtyTabs.cards = false;
+    } else if (activeTab === 'treasury' && dirtyTabs.treasury) {
+      renderTreasury();
+      dirtyTabs.treasury = false;
+    } else if (activeTab === 'settings' && dirtyTabs.settings) {
+      renderSettingsPermissions();
+      renderBugList();
+      dirtyTabs.settings = false;
+    }
   }
 
   function syncFilterBarUi() {
@@ -334,6 +481,7 @@
       return;
     }
 
+    const nagTip = config.chestNagEnabled !== false ? ' · 未开箱每 30 分钟再提醒' : '';
     container.innerHTML = list.map((item) => {
       if (item.status === 'chest_ready') {
         return `
@@ -347,7 +495,7 @@
               <div style="flex:1;min-width:0;">
                 <div class="chest-title">${escapeHtml(item.title)}</div>
                 ${item.note ? `<div class="chest-note">${escapeHtml(item.note)}</div>` : ''}
-                <div class="chest-meta">原计划：${escapeHtml(item.date)} ${escapeHtml(item.time)}</div>
+                <div class="chest-meta">原计划：${escapeHtml(item.date)} ${escapeHtml(item.time)}${nagTip}</div>
               </div>
             </div>
             <div class="chest-cta">点击开启宝箱，领取随机金币 ›</div>
@@ -361,8 +509,9 @@
         : (item.status === 'pushed' ? '🔔 通知已弹出' : `✅ 已开箱 +${item.rewardCoins || 0} 🪙`);
       const extraMeta = item.status === 'pending'
         ? scheduleHint(item.date, item.time)
-        : (item.status === 'pushed' ? `响铃于 ${formatReadable(item.pushedAt)}` : `开箱于 ${formatReadable(item.chestOpenedAt)}`);
+        : (item.status === 'pushed' ? `响铃于 ${formatReadable(item.pushedAt)}${nagTip}` : `开箱于 ${formatReadable(item.chestOpenedAt)}`);
 
+      const canEdit = item.status === 'pending' || item.status === 'pushed';
       const pushedBlock = item.status === 'pushed' ? `
         <div class="pushed-box">
           <div>点击状态栏通知会自动变宝箱；若已划掉通知，也可点下方直接变宝箱：</div>
@@ -374,7 +523,10 @@
         <div class="card todo-card">
           <div class="bet">
             <span class="status-tag ${tagClass}">${tagText}</span>
-            <button class="del-btn" data-del-id="${escapeHtml(item.id)}">删除</button>
+            <div class="card-actions">
+              ${canEdit ? `<button class="edit-btn" data-edit-id="${escapeHtml(item.id)}">修改</button>` : ''}
+              <button class="del-btn" data-del-id="${escapeHtml(item.id)}">删除</button>
+            </div>
           </div>
           <div class="todo-title">${escapeHtml(item.title)}</div>
           ${item.note ? `<div class="todo-note">${escapeHtml(item.note)}</div>` : ''}
@@ -519,6 +671,7 @@
     if (!hasNative) {
       document.getElementById('perm-notif-status').textContent = '浏览器预览模式';
       document.getElementById('perm-battery-status').textContent = '浏览器预览模式';
+      document.getElementById('perm-alarm-status').textContent = '浏览器预览模式';
       return;
     }
     try {
@@ -529,6 +682,21 @@
       const banner = document.getElementById('perm-banner');
       banner.classList.toggle('hidden', perm.notificationsEnabled && perm.ignoringBatteryOptimizations && perm.exactAlarmAllowed !== false);
     } catch (_) {}
+
+    if (window.AndroidBridge.getPowerStats) {
+      try {
+        const ps = JSON.parse(window.AndroidBridge.getPowerStats());
+        const parts = [`当前活跃系统闹钟：${ps.activeAlarmSlots} 个`];
+        if (ps.activeAlarmSlots === 0) {
+          parts.push('空闲 0 唤醒、0 后台耗电');
+        } else {
+          if (ps.nextPrimaryMs > 0) parts.push(`下次待办 ${formatMillisHM(ps.nextPrimaryMs)}`);
+          if (ps.nextNagMs > 0) parts.push(`下次宝箱复提醒 ${formatMillisHM(ps.nextNagMs)}`);
+        }
+        document.getElementById('power-stats-text').textContent =
+          parts.join(' · ') + '（后台自动冻结 WebView 定时器与动画）';
+      } catch (_) {}
+    }
   }
 
   function renderBugList() {
@@ -587,8 +755,9 @@
     document.querySelectorAll('.tab-page').forEach((p) => p.classList.toggle('active', p.id === `tab-${target}`));
     document.querySelectorAll('.tabbar-item').forEach((b) => b.classList.toggle('active', b.dataset.tab === target));
     window.scrollTo(0, 0);
+    renderActiveTab();
     if (persist !== false) {
-      bridgeSaveConfig({ lastTab: target });
+      bridgeSaveConfig({ lastTab: target }, false);
     }
   }
 
@@ -596,7 +765,7 @@
     const title = document.getElementById('input-title').value.trim();
     const note = document.getElementById('input-note').value.trim();
     const date = document.getElementById('input-date').value;
-    const time = document.getElementById('input-time').value || config.defaultTime || '08:00';
+    const time = homeSelectedTime || currentHM(0);
     if (!title) { showToast('请先写下要提醒的事情'); return; }
     if (!date) { showToast('请选择提醒日期'); return; }
 
@@ -612,16 +781,72 @@
       openedAt: null,
       chestOpenedAt: null,
       rewardCoins: null,
+      lastNotifiedAtMs: 0,
+      nagCount: 0,
     };
     state.reminders.unshift(item);
     state.updatedAt = nowIso();
-    bridgeSaveState(state);
+    bridgeSaveState(state, true);
 
     document.getElementById('input-title').value = '';
     document.getElementById('input-note').value = '';
-    renderAll();
+    homeTimeTouchedByUser = false;
+    applyHomeDefaultCurrentTime(true);
+
+    renderActiveTab();
     vibrate(25);
     showToast(`已设置 ${date} ${time} 精准提醒`);
+  }
+
+  function openEditModal(reminderId) {
+    const target = state.reminders.find((r) => r.id === reminderId);
+    if (!target) return;
+    editingReminderId = reminderId;
+    document.getElementById('edit-date').value = target.date || todayYMD();
+    editSelectedTime = target.time || currentHM(0);
+    document.getElementById('edit-time-display').textContent = editSelectedTime;
+    document.getElementById('edit-title').value = target.title || '';
+    document.getElementById('edit-note').value = target.note || '';
+    document.getElementById('edit-modal').classList.remove('hidden');
+  }
+
+  function saveEditedReminder() {
+    const target = state.reminders.find((r) => r.id === editingReminderId);
+    if (!target) {
+      document.getElementById('edit-modal').classList.add('hidden');
+      return;
+    }
+    const title = document.getElementById('edit-title').value.trim();
+    const note = document.getElementById('edit-note').value.trim();
+    const date = document.getElementById('edit-date').value;
+    const time = editSelectedTime || target.time || currentHM(0);
+    if (!title) { showToast('提醒内容不能为空'); return; }
+    if (!date) { showToast('请选择日期'); return; }
+
+    target.title = title;
+    target.note = note;
+    target.date = date;
+    target.time = time;
+
+    // If rescheduled to a future time, reset back to pending so it fires at the new time cleanly
+    const newMs = parseLocalMillis(date, time);
+    if (target.status === 'pushed' && newMs > Date.now() + 1000) {
+      target.status = 'pending';
+      target.pushedAt = null;
+      target.lastNotifiedAtMs = 0;
+      target.nagCount = 0;
+      if (hasNative && window.AndroidBridge.dismissNotification) {
+        window.AndroidBridge.dismissNotification(target.id);
+      }
+    }
+
+    state.updatedAt = nowIso();
+    bridgeSaveState(state, true);
+    document.getElementById('edit-modal').classList.add('hidden');
+    editingReminderId = '';
+    renderActiveTab();
+    vibrate(25);
+    showToast(`已更新提醒为 ${date} ${time}`);
   }
 
   function openChest(reminderId) {
@@ -656,8 +881,11 @@
         });
       }
       state.updatedAt = now;
-      bridgeSaveState(state);
-      renderAll();
+      if (hasNative && window.AndroidBridge.dismissNotification) {
+        window.AndroidBridge.dismissNotification(target.id);
+      }
+      bridgeSaveState(state, true);
+      renderActiveTab();
 
       document.getElementById('chest-tier-badge').textContent = `${tier.emoji} ${tier.label}`;
       document.getElementById('chest-reward-num').textContent = `+${reward}`;
@@ -727,8 +955,9 @@
       cards: annotated.map((c) => ({ id: c.id, rarity: c.rarity, type: c.type })),
     });
     state.updatedAt = now;
-    bridgeSaveState(state);
-    renderAll();
+    // Card purchases don't affect alarms -> saveStateQuiet saves battery
+    bridgeSaveState(state, false);
+    renderActiveTab();
 
     vibrate(45);
     currentPackReveal = annotated;
@@ -804,29 +1033,31 @@
     ];
     const today = todayYMD();
     const now = nowIso();
+    const nowMs = Date.now();
     for (let i = 0; i < count; i++) {
       state.reminders.unshift({
         id: randomId('demo'),
         title: samples[i % samples.length],
         note: '点开随机获得 30~100 金币，攒够 100 金币去抽 10 张游戏王实卡！',
         date: today,
-        time: config.defaultTime || '08:00',
+        time: currentHM(0),
         status: 'chest_ready',
         createdAt: now,
         pushedAt: now,
         openedAt: now,
         chestOpenedAt: null,
         rewardCoins: null,
+        lastNotifiedAtMs: nowMs,
+        nagCount: 0,
       });
     }
-    bridgeSaveState(state);
-    renderAll();
+    bridgeSaveState(state, true);
     switchTab('home');
     showToast(`🎁 已生成 ${count} 个待开宝箱！`);
   }
 
   function triggerThreeSecNotificationTest() {
-    const now = new Date(Date.now() + 3000);
+    const future = new Date(Date.now() + 3000);
     const id = randomId('testnotif');
     const title = '3 秒实测提醒：点开本通知变宝箱';
     const note = '点击通知进入 App 后，这条待办将自动变身发光宝箱！';
@@ -835,22 +1066,23 @@
       title,
       note,
       date: todayYMD(),
-      time: `${pad2(now.getHours())}:${pad2(now.getMinutes())}`,
+      time: `${pad2(future.getHours())}:${pad2(future.getMinutes())}`,
       status: 'pending',
       createdAt: nowIso(),
       pushedAt: null,
       openedAt: null,
       chestOpenedAt: null,
       rewardCoins: null,
+      lastNotifiedAtMs: 0,
+      nagCount: 0,
     });
-    bridgeSaveState(state);
+    bridgeSaveState(state, false);
     if (hasNative) {
       window.AndroidBridge.scheduleQuickTest(id, title, note, 3);
       showToast('3 秒后将弹出真实系统通知，请点开通知测试！');
     } else {
       showToast('仅在安卓真机上弹出系统通知');
     }
-    renderAll();
     switchTab('home');
   }
 
@@ -867,7 +1099,8 @@
   // --- Native callbacks ---
   window.onNativeStateRefresh = function (unlockedId) {
     state = bridgeGetState();
-    renderAll();
+    markAllTabsDirty();
+    applyHomeDefaultCurrentTime(false);
     if (unlockedId) {
       switchTab('home', false);
       if (homeFilter === 'opened') {
@@ -875,7 +1108,10 @@
         syncFilterBarUi();
       }
       renderHome();
+      dirtyTabs.home = false;
       showToast('🎁 已收到通知，该待办已变身神秘宝箱！');
+    } else {
+      renderActiveTab();
     }
   };
 
@@ -942,7 +1178,7 @@
   };
 
   window.handleAndroidBack = function () {
-    const modals = ['preview-modal', 'bug-modal', 'import-modal', 'pack-modal', 'chest-modal'];
+    const modals = ['time-wheel-modal', 'preview-modal', 'edit-modal', 'bug-modal', 'import-modal', 'pack-modal', 'chest-modal'];
     for (const id of modals) {
       const el = document.getElementById(id);
       if (el && !el.classList.contains('hidden')) {
@@ -960,6 +1196,10 @@
 
   // --- Event wiring ---
   function bindEvents() {
+    document.addEventListener('visibilitychange', () => {
+      document.body.classList.toggle('app-paused', document.hidden);
+    });
+
     document.querySelectorAll('.tabbar-item').forEach((btn) => {
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
@@ -969,16 +1209,70 @@
     document.getElementById('btn-banner-perm').addEventListener('click', () => switchTab('settings'));
     document.getElementById('btn-add-reminder').addEventListener('click', addReminder);
 
+    // Wheel time picker triggers
+    document.getElementById('btn-pick-home-time').addEventListener('click', () => {
+      openTimeWheel('home', homeSelectedTime || currentHM(0));
+    });
+    document.getElementById('btn-pick-edit-time').addEventListener('click', () => {
+      openTimeWheel('edit', editSelectedTime || currentHM(0));
+    });
+
+    document.getElementById('btn-wheel-cancel').addEventListener('click', () => {
+      document.getElementById('time-wheel-modal').classList.add('hidden');
+    });
+    document.getElementById('time-wheel-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'time-wheel-modal') e.target.classList.add('hidden');
+    });
+    document.getElementById('btn-wheel-confirm').addEventListener('click', () => {
+      const picked = `${pad2(wheelHour)}:${pad2(wheelMinute)}`;
+      if (wheelTargetMode === 'edit') {
+        editSelectedTime = picked;
+        document.getElementById('edit-time-display').textContent = picked;
+      } else {
+        homeSelectedTime = picked;
+        homeTimeTouchedByUser = true;
+        document.getElementById('input-time-display').textContent = picked;
+      }
+      document.getElementById('time-wheel-modal').classList.add('hidden');
+    });
+
+    document.getElementById('wheel-shortcuts').addEventListener('click', (e) => {
+      const chip = e.target.closest('.quick-chip');
+      if (!chip) return;
+      const offset = Number(chip.dataset.offset) || 0;
+      const future = new Date(Date.now() + offset * 60000);
+      wheelHour = future.getHours();
+      wheelMinute = future.getMinutes();
+      scrollWheelTo(document.getElementById('wheel-hour'), wheelHour, true);
+      scrollWheelTo(document.getElementById('wheel-minute'), wheelMinute, true);
+      if (wheelTargetMode === 'home') {
+        const ymd = `${future.getFullYear()}-${pad2(future.getMonth() + 1)}-${pad2(future.getDate())}`;
+        document.getElementById('input-date').value = ymd;
+      }
+      vibrate(12);
+    });
+
+    // Edit modal actions
+    document.getElementById('btn-cancel-edit').addEventListener('click', () => {
+      document.getElementById('edit-modal').classList.add('hidden');
+    });
+    document.getElementById('btn-save-edit').addEventListener('click', saveEditedReminder);
+
     document.getElementById('home-filter-bar').addEventListener('click', (e) => {
       const btn = e.target.closest('.filter-tab');
       if (!btn) return;
       homeFilter = btn.dataset.filter;
-      bridgeSaveConfig({ lastHomeFilter: homeFilter });
+      bridgeSaveConfig({ lastHomeFilter: homeFilter }, false);
       syncFilterBarUi();
       renderHome();
     });
 
     document.getElementById('reminder-list').addEventListener('click', (e) => {
+      const editEl = e.target.closest('[data-edit-id]');
+      if (editEl) {
+        openEditModal(editEl.dataset.editId);
+        return;
+      }
       const chestEl = e.target.closest('[data-open-chest]');
       if (chestEl) {
         openChest(chestEl.dataset.openChest);
@@ -991,8 +1285,9 @@
         if (target && target.status !== 'opened') {
           target.status = 'chest_ready';
           target.openedAt = nowIso();
-          bridgeSaveState(state);
-          renderAll();
+          if (!target.lastNotifiedAtMs) target.lastNotifiedAtMs = Date.now();
+          bridgeSaveState(state, true);
+          renderActiveTab();
           showToast('🎁 已变身宝箱，点击开启！');
         }
         return;
@@ -1001,11 +1296,13 @@
       if (delEl) {
         const id = delEl.dataset.delId;
         if (confirm('确认删除这条待办吗？（已获得的金币不会减少）')) {
-          if (hasNative) window.AndroidBridge.cancelAlarm(id);
+          if (hasNative && window.AndroidBridge.dismissNotification) {
+            window.AndroidBridge.dismissNotification(id);
+          }
           state.reminders = state.reminders.filter((r) => r.id !== id);
           if (!state.deletedIds.includes(id)) state.deletedIds.push(id);
-          bridgeSaveState(state);
-          renderAll();
+          bridgeSaveState(state, true);
+          renderActiveTab();
         }
       }
     });
@@ -1048,7 +1345,7 @@
       if (!btn) return;
       albumFilter = btn.dataset.rarity;
       albumLimit = ALBUM_PAGE_SIZE;
-      bridgeSaveConfig({ lastAlbumFilter: albumFilter });
+      bridgeSaveConfig({ lastAlbumFilter: albumFilter }, false);
       syncFilterBarUi();
       renderCardsPage();
     });
@@ -1093,12 +1390,17 @@
     document.getElementById('btn-demo-1').addEventListener('click', () => createDemoChests(1));
     document.getElementById('btn-demo-3').addEventListener('click', () => createDemoChests(3));
 
-    document.getElementById('btn-save-config').addEventListener('click', () => {
-      const next = bridgeSaveConfig({
-        defaultTime: document.getElementById('cfg-default-time').value || '08:00',
-      });
-      document.getElementById('input-time').value = next.defaultTime;
-      showToast('设置已保存');
+    document.getElementById('cfg-nag-enabled').addEventListener('change', (e) => {
+      bridgeSaveConfig({ chestNagEnabled: Boolean(e.target.checked) }, true);
+      markAllTabsDirty();
+      renderSettingsPermissions();
+      showToast(e.target.checked ? '已开启：未开宝箱每 30 分钟重复提醒' : '已关闭重复提醒');
+    });
+
+    document.getElementById('cfg-nag-quiet').addEventListener('change', (e) => {
+      bridgeSaveConfig({ chestNagQuietNight: Boolean(e.target.checked) }, true);
+      renderSettingsPermissions();
+      showToast(e.target.checked ? '已开启夜间 23:00~07:30 免打扰' : '已关闭夜间免打扰');
     });
 
     // Bug Tracker events
@@ -1130,7 +1432,7 @@
         createdAt: nowIso(),
       });
       state.updatedAt = nowIso();
-      bridgeSaveState(state);
+      bridgeSaveState(state, false);
       document.getElementById('bug-modal').classList.add('hidden');
       renderBugList();
       vibrate(25);
@@ -1150,7 +1452,7 @@
       if (!del) return;
       const id = del.dataset.delBug;
       state.bugReports = (state.bugReports || []).filter((b) => b.id !== id);
-      bridgeSaveState(state);
+      bridgeSaveState(state, false);
       renderBugList();
       showToast('已删除该条记录');
     });
@@ -1158,7 +1460,7 @@
     document.getElementById('btn-clear-bugs').addEventListener('click', () => {
       if (confirm('确认清空全部已记录的 Bug 吗？')) {
         state.bugReports = [];
-        bridgeSaveState(state);
+        bridgeSaveState(state, false);
         renderBugList();
         showToast('已清空 Bug 记录');
       }
@@ -1169,14 +1471,14 @@
       bridgeSaveConfig({
         updateOwner: document.getElementById('cfg-update-owner').value.trim() || 'kearcer',
         updateRepo: document.getElementById('cfg-update-repo').value.trim() || 'auto_minder',
-      });
+      }, false);
       showToast('更新源配置已保存');
     });
 
     document.getElementById('btn-check-update').addEventListener('click', () => {
       const owner = document.getElementById('cfg-update-owner').value.trim() || 'kearcer';
       const repo = document.getElementById('cfg-update-repo').value.trim() || 'auto_minder';
-      bridgeSaveConfig({ updateOwner: owner, updateRepo: repo });
+      bridgeSaveConfig({ updateOwner: owner, updateRepo: repo }, false);
       if (!hasNative) {
         showToast('仅在安卓真机上支持在线覆盖升级');
         return;
@@ -1215,9 +1517,9 @@
     document.getElementById('btn-confirm-import').addEventListener('click', () => {
       try {
         const parsed = JSON.parse(document.getElementById('import-textarea').value.trim());
-        bridgeSaveState(parsed);
+        bridgeSaveState(parsed, true);
         document.getElementById('import-modal').classList.add('hidden');
-        renderAll();
+        renderActiveTab();
         showToast('数据导入成功！已重新调度所有待提醒闹钟');
       } catch (_) {
         showToast('JSON 格式有误，请检查后重试');
@@ -1229,15 +1531,16 @@
     config = bridgeGetConfig();
     state = bridgeGetState();
 
-    // Restore remembered filters and last opened tab
     const validHomeFilters = ['all', 'chest_ready', 'active', 'opened'];
     const validAlbumFilters = ['ALL', 'UR', 'SR', 'R', 'N'];
     homeFilter = validHomeFilters.includes(config.lastHomeFilter) ? config.lastHomeFilter : 'all';
     albumFilter = validAlbumFilters.includes(config.lastAlbumFilter) ? config.lastAlbumFilter : 'ALL';
 
-    document.getElementById('input-date').value = todayYMD();
-    document.getElementById('input-time').value = config.defaultTime || '08:00';
-    document.getElementById('cfg-default-time').value = config.defaultTime || '08:00';
+    initWheelDom();
+    applyHomeDefaultCurrentTime(true);
+
+    document.getElementById('cfg-nag-enabled').checked = config.chestNagEnabled !== false;
+    document.getElementById('cfg-nag-quiet').checked = Boolean(config.chestNagQuietNight);
     document.getElementById('cfg-update-owner').value = config.updateOwner || 'kearcer';
     document.getElementById('cfg-update-repo').value = config.updateRepo || 'auto_minder';
 
@@ -1269,11 +1572,14 @@
       catalog = Array.isArray(data.cards) ? data.cards.map(normalizeCatalogItem) : [];
       catalogMap = {};
       for (const c of catalog) catalogMap[c.id] = c;
+      dirtyTabs.cards = true;
+      if (activeTab === 'cards') renderActiveTab();
     } catch (_) {
       catalog = [];
     }
 
-    renderAll();
+    // Update permission banner on home without forcing full settings render
+    renderSettingsPermissions();
 
     if (pendingUnlock) {
       showToast('🎁 通知已点开，该待办已变身神秘宝箱！');

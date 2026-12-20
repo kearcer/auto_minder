@@ -13,16 +13,16 @@
       <div class="head-row">
         <div>
           <h1 class="page-title">Auto Minder</h1>
-          <p class="page-sub">手机本地精准提醒 · 点开通知秒变宝箱</p>
+          <p class="page-sub">精准闹钟 · 未开宝箱每 30 分钟提醒 · 后台省电</p>
         </div>
-        <div class="pill-badge" id="home-alarm-badge">⏰ 本地闹钟</div>
+        <div class="pill-badge" id="home-alarm-badge">🔋 省电守护</div>
       </div>
 
       <!-- 权限提醒横幅（未授权时自动显示） -->
       <div id="perm-banner" class="perm-banner hidden">
         <div class="perm-text">
           <strong>建议开启系统提醒权限</strong>
-          <span id="perm-banner-desc">开启通知与后台电池白名单，确保锁屏也能准点响铃。</span>
+          <span id="perm-banner-desc">开启通知、精准闹钟与电池白名单，确保锁屏准点响铃。</span>
         </div>
         <button class="btn-mini-amber" id="btn-banner-perm">去设置</button>
       </div>
@@ -58,17 +58,20 @@
       <!-- 快速新建提醒 -->
       <div class="card panel">
         <div class="section-title">新建定时提醒</div>
-        <div class="sub">选一个日期与时刻写下事情，到点手机响铃弹窗；点开通知即变宝箱</div>
+        <div class="sub">默认当前时刻，点击时刻可滑动滚轮快选；未开宝箱每半小时重复提醒</div>
 
         <div class="picker-row">
           <label class="picker-box">
             <span class="picker-label">提醒日期</span>
             <input type="date" id="input-date" class="native-picker" />
           </label>
-          <label class="picker-box">
-            <span class="picker-label">提醒时刻</span>
-            <input type="time" id="input-time" class="native-picker" />
-          </label>
+          <button type="button" id="btn-pick-home-time" class="picker-box picker-btn">
+            <span class="picker-label">提醒时刻（滑动选）</span>
+            <span class="picker-val-row">
+              <strong id="input-time-display">08:00</strong>
+              <span class="picker-caret">▾</span>
+            </span>
+          </button>
         </div>
 
         <input type="text" id="input-title" class="text-input title-input" maxlength="60" placeholder="写一件要提醒的事情（例如：吃饭、交房租、取快递）" />
@@ -110,7 +113,7 @@
           </div>
           <div class="pack-info">
             <div class="pack-title">游戏王决斗补充包</div>
-            <div class="pack-desc">离线内置 <span id="catalog-size">1000</span> 张高清无字卡图 + 独立矢量中文效果</div>
+            <div class="pack-desc">离线内置 <span id="catalog-size">10809</span> 张高清无字卡图 + 独立矢量中文效果</div>
             <div class="pack-rules">
               <span class="rule-pill">100 🪙 / 包</span>
               <span class="rule-pill gold">第10张保底 SR/UR</span>
@@ -123,7 +126,7 @@
 
         <div class="pack-stats bet">
           <span>已开卡包：<strong id="packs-opened">0</strong> 包</span>
-          <span>图鉴：<strong id="owned-unique">0</strong> / <span id="catalog-size-2">1000</span>（共 <span id="owned-copies">0</span> 张）</span>
+          <span>图鉴：<strong id="owned-unique">0</strong> / <span id="catalog-size-2">10809</span>（共 <span id="owned-copies">0</span> 张）</span>
         </div>
       </div>
 
@@ -187,12 +190,12 @@
     <!-- TAB 4: 设置 -->
     <section id="tab-settings" class="tab-page">
       <h1 class="page-title">本机设置</h1>
-      <p class="page-sub">纯安卓离线自用版 · 无需服务器、无需翻墙、无需备案</p>
+      <p class="page-sub">纯安卓离线自用版 · 后台零常驻服务 · 极低耗电</p>
 
       <!-- 权限自检 -->
       <div class="card panel">
         <div class="section-title">手机提醒权限检查（首次设置一次即可）</div>
-        <div class="sub">为防止国产手机锁屏后延迟闹钟，建议同时开启这两项</div>
+        <div class="sub">为防止国产手机锁屏后延迟闹钟，建议全部开启</div>
 
         <div class="perm-row bet">
           <div>
@@ -229,24 +232,28 @@
         <button class="btn-primary full-btn mt12" id="btn-test-notif-3s">🔔 3 秒后发一条真实系统通知测试</button>
       </div>
 
-      <!-- 本地快速体验 -->
+      <!-- 重复提醒与省电优化 -->
       <div class="card panel">
-        <div class="section-title">本地快速体验</div>
-        <div class="sub">一键生成待开宝箱，马上体验开箱攒金币 + 100 金币抽 10 张游戏王实卡</div>
-        <div class="btn-grid">
-          <button class="btn-secondary" id="btn-demo-1">模拟 1 个宝箱</button>
-          <button class="btn-primary" id="btn-demo-3">🎁 模拟 3 个宝箱</button>
+        <div class="section-title">🔋 未开宝箱重复提醒与后台省电</div>
+        <div class="power-summary" id="power-stats-text">
+          单闹钟串联调度 + 切后台自动冻结渲染与定时器（空闲时 0 闹钟、0 后台耗电）
         </div>
-      </div>
 
-      <!-- 默认时刻设置 -->
-      <div class="card panel">
-        <div class="section-title">提醒偏好</div>
         <div class="field-row bet">
-          <span class="field-label">默认提醒时刻</span>
-          <input type="time" id="cfg-default-time" class="inline-time" value="08:00" />
+          <div style="flex:1;padding-right:10px;">
+            <div class="field-label">未开宝箱每 30 分钟重复提醒</div>
+            <div class="sub">提醒响起或点开后若未开宝箱，每半小时再弹一次，开箱即停</div>
+          </div>
+          <input type="checkbox" id="cfg-nag-enabled" class="switch-box" checked />
         </div>
-        <button class="btn-primary full-btn mt12" id="btn-save-config">保存设置</button>
+
+        <div class="field-row bet">
+          <div style="flex:1;padding-right:10px;">
+            <div class="field-label">夜间免打扰（23:00 ~ 07:30）</div>
+            <div class="sub">开启后夜间暂停 30 分钟重复提醒，次日 07:30 自动继续</div>
+          </div>
+          <input type="checkbox" id="cfg-nag-quiet" class="switch-box" />
+        </div>
       </div>
 
       <!-- 问题反馈 / Bug 记录本 -->
@@ -275,7 +282,7 @@
             <div class="section-title">🚀 在线检查更新（覆盖安装）</div>
             <div class="sub">从 GitHub Releases 自动获取 CI/CD 最新安装包并覆盖重装</div>
           </div>
-          <span class="ver-pill" id="app-ver-pill">v1.2.1</span>
+          <span class="ver-pill" id="app-ver-pill">v1.3.0</span>
         </div>
 
         <div class="btn-grid mt12">
@@ -302,10 +309,20 @@
         </div>
       </div>
 
+      <!-- 本地快速体验 -->
+      <div class="card panel">
+        <div class="section-title">本地快速体验</div>
+        <div class="sub">一键生成待开宝箱，马上体验开箱攒金币 + 100 金币抽 10 张游戏王实卡</div>
+        <div class="btn-grid">
+          <button class="btn-secondary" id="btn-demo-1">模拟 1 个宝箱</button>
+          <button class="btn-primary" id="btn-demo-3">🎁 模拟 3 个宝箱</button>
+        </div>
+      </div>
+
       <!-- 备份与导入 -->
       <div class="card panel">
         <div class="section-title">数据备份与迁移</div>
-        <div class="sub">兼容微信小程序 data/state.json，可直接把之前的金币与卡册导入本机</div>
+        <div class="sub">随时导出全部金币、提醒和卡册 JSON 备份，换手机不丢失</div>
         <div class="btn-grid">
           <button class="btn-secondary" id="btn-export-json">复制备份 JSON</button>
           <button class="btn-ghost" id="btn-open-import">导入 JSON 恢复</button>
@@ -332,6 +349,62 @@
         <span>设置</span>
       </button>
     </nav>
+  </div>
+
+  <!-- 滑动滚轮选时间底部弹窗 -->
+  <div id="time-wheel-modal" class="sheet-mask hidden">
+    <div class="wheel-sheet">
+      <div class="wheel-header bet">
+        <button type="button" id="btn-wheel-cancel" class="wheel-act muted">取消</button>
+        <strong class="wheel-title">滑动选择时刻</strong>
+        <button type="button" id="btn-wheel-confirm" class="wheel-act primary">确定</button>
+      </div>
+
+      <div class="wheel-shortcuts" id="wheel-shortcuts">
+        <button type="button" class="quick-chip" data-offset="0">现在</button>
+        <button type="button" class="quick-chip" data-offset="5">+5分</button>
+        <button type="button" class="quick-chip" data-offset="15">+15分</button>
+        <button type="button" class="quick-chip" data-offset="30">+30分</button>
+        <button type="button" class="quick-chip" data-offset="60">+1小时</button>
+      </div>
+
+      <div class="wheel-stage">
+        <div class="wheel-highlight"></div>
+        <div class="wheel-col" id="wheel-hour"></div>
+        <div class="wheel-sep">:</div>
+        <div class="wheel-col" id="wheel-minute"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 编辑待办弹窗 -->
+  <div id="edit-modal" class="modal-mask hidden">
+    <div class="modal-dialog">
+      <div class="section-title">✏️ 修改提醒</div>
+      <div class="sub">修改后会立即更新系统精准闹钟</div>
+
+      <div class="picker-row">
+        <label class="picker-box">
+          <span class="picker-label">提醒日期</span>
+          <input type="date" id="edit-date" class="native-picker" />
+        </label>
+        <button type="button" id="btn-pick-edit-time" class="picker-box picker-btn">
+          <span class="picker-label">提醒时刻（滑动选）</span>
+          <span class="picker-val-row">
+            <strong id="edit-time-display">08:00</strong>
+            <span class="picker-caret">▾</span>
+          </span>
+        </button>
+      </div>
+
+      <input type="text" id="edit-title" class="text-input title-input" maxlength="60" placeholder="提醒事项内容" />
+      <input type="text" id="edit-note" class="text-input note-input" maxlength="120" placeholder="补充备注（可选）" />
+
+      <div class="btn-grid mt12">
+        <button id="btn-cancel-edit" class="btn-ghost">取消</button>
+        <button id="btn-save-edit" class="btn-primary">保存修改</button>
+      </div>
+    </div>
   </div>
 
   <!-- 宝箱开启弹窗 -->
@@ -425,7 +498,7 @@
   <div id="import-modal" class="modal-mask hidden">
     <div class="modal-dialog">
       <div class="section-title">导入 JSON 备份</div>
-      <div class="sub">粘贴备份 JSON（支持本 App 或微信小程序 data/state.json）</div>
+      <div class="sub">粘贴备份 JSON 即可完整恢复</div>
       <textarea id="import-textarea" class="json-textarea" placeholder='{"version":1,"coins":...}'></textarea>
       <div class="btn-grid mt12">
         <button id="btn-cancel-import" class="btn-ghost">取消</button>

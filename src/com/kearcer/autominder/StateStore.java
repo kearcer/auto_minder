@@ -31,12 +31,13 @@ public final class StateStore {
     public static String defaultStateJson() {
         return "{\"version\":1,\"coins\":0,\"totalEarnedCoins\":0,\"totalSpentCoins\":0,"
             + "\"totalChestsOpened\":0,\"totalPacksOpened\":0,\"updatedAt\":\"" + nowIso() + "\","
-            + "\"reminders\":[],\"coinHistory\":[],\"packHistory\":[],\"cardCollection\":{},\"deletedIds\":[]}";
+            + "\"reminders\":[],\"coinHistory\":[],\"packHistory\":[],\"cardCollection\":{},\"deletedIds\":[],\"bugReports\":[]}";
     }
 
     public static String defaultConfigJson() {
-        return "{\"defaultTime\":\"08:00\",\"lastTab\":\"home\",\"lastHomeFilter\":\"all\",\"lastAlbumFilter\":\"ALL\","
-            + "\"updateOwner\":\"kearcer\",\"updateRepo\":\"auto_minder\"}";
+        return "{\"lastTab\":\"home\",\"lastHomeFilter\":\"all\",\"lastAlbumFilter\":\"ALL\","
+            + "\"updateOwner\":\"kearcer\",\"updateRepo\":\"auto_minder\","
+            + "\"chestNagEnabled\":true,\"chestNagQuietNight\":false}";
     }
 
     public static String readStateJson(Context context) {
@@ -83,31 +84,97 @@ public final class StateStore {
         }
     }
 
-    public static JSONObject markReminderPushed(Context context, String reminderId) {
+    /**
+     * Marks all due pending reminders (scheduled <= now + 10s, or matching forceId) as pushed
+     * in a single file write to minimize disk I/O and CPU wakeups.
+     */
+    public static List<JSONObject> markDueRemindersPushed(Context context, String forceId) {
+        List<JSONObject> fired = new ArrayList<JSONObject>();
         synchronized (LOCK) {
             try {
                 JSONObject state = new JSONObject(readStateJson(context));
                 JSONArray reminders = state.optJSONArray("reminders");
-                if (reminders == null) return null;
+                if (reminders == null) return fired;
 
-                String now = nowIso();
+                long nowMs = System.currentTimeMillis();
+                String nowStr = nowIso();
+                boolean changed = false;
+
                 for (int i = 0; i < reminders.length(); i++) {
                     JSONObject item = reminders.optJSONObject(i);
                     if (item == null) continue;
-                    if (reminderId.equals(item.optString("id"))) {
-                        String status = item.optString("status", "pending");
-                        if ("pending".equals(status)) {
-                            item.put("status", "pushed");
-                            item.put("pushedAt", now);
-                            state.put("updatedAt", now);
-                            writeFileAtomic(new File(context.getFilesDir(), STATE_FILE), state.toString());
-                        }
-                        return item;
+                    String id = item.optString("id");
+                    String status = item.optString("status", "pending");
+                    if (!"pending".equals(status)) continue;
+
+                    boolean matchForce = forceId != null && !forceId.isEmpty() && forceId.equals(id);
+                    long scheduledMs = AlarmScheduler.parseLocalScheduleMillis(
+                        item.optString("date"),
+                        item.optString("time", "08:00")
+                    );
+                    boolean dueNow = scheduledMs > 0 && scheduledMs <= (nowMs + 10000L);
+
+                    if (matchForce || dueNow) {
+                        item.put("status", "pushed");
+                        item.put("pushedAt", nowStr);
+                        item.put("lastNotifiedAtMs", nowMs);
+                        item.put("nagCount", 0);
+                        changed = true;
+                        fired.add(item);
                     }
                 }
+
+                if (changed) {
+                    state.put("updatedAt", nowStr);
+                    writeFileAtomic(new File(context.getFilesDir(), STATE_FILE), state.toString());
+                }
             } catch (Exception ignored) {}
-            return null;
         }
+        return fired;
+    }
+
+    /**
+     * Finds unopened reminders (status == pushed or chest_ready) that have reached the 30-min nag interval,
+     * updates their lastNotifiedAtMs & nagCount in a single write, and returns them.
+     */
+    public static List<JSONObject> collectDueNagReminders(Context context, long intervalMs) {
+        List<JSONObject> due = new ArrayList<JSONObject>();
+        synchronized (LOCK) {
+            try {
+                JSONObject state = new JSONObject(readStateJson(context));
+                JSONArray reminders = state.optJSONArray("reminders");
+                if (reminders == null) return due;
+
+                long nowMs = System.currentTimeMillis();
+                String nowStr = nowIso();
+                boolean changed = false;
+
+                for (int i = 0; i < reminders.length(); i++) {
+                    JSONObject item = reminders.optJSONObject(i);
+                    if (item == null) continue;
+                    String status = item.optString("status", "pending");
+                    if (!"pushed".equals(status) && !"chest_ready".equals(status)) continue;
+
+                    long lastMs = item.optLong("lastNotifiedAtMs", 0L);
+                    if (lastMs <= 0L) {
+                        lastMs = parseIsoOrFallback(item.optString("pushedAt"), nowMs - intervalMs);
+                    }
+                    // Tolerance of 30 seconds for exact alarm jitter
+                    if (nowMs - lastMs >= (intervalMs - 30000L)) {
+                        item.put("lastNotifiedAtMs", nowMs);
+                        item.put("nagCount", item.optInt("nagCount", 0) + 1);
+                        changed = true;
+                        due.add(item);
+                    }
+                }
+
+                if (changed) {
+                    state.put("updatedAt", nowStr);
+                    writeFileAtomic(new File(context.getFilesDir(), STATE_FILE), state.toString());
+                }
+            } catch (Exception ignored) {}
+        }
+        return due;
     }
 
     public static boolean markReminderChestReady(Context context, String reminderId) {
@@ -118,7 +185,8 @@ public final class StateStore {
                 JSONArray reminders = state.optJSONArray("reminders");
                 if (reminders == null) return false;
 
-                String now = nowIso();
+                long nowMs = System.currentTimeMillis();
+                String nowStr = nowIso();
                 for (int i = 0; i < reminders.length(); i++) {
                     JSONObject item = reminders.optJSONObject(i);
                     if (item == null) continue;
@@ -130,10 +198,13 @@ public final class StateStore {
                         if (!"chest_ready".equals(status)) {
                             item.put("status", "chest_ready");
                             if (item.isNull("pushedAt") || item.optString("pushedAt").isEmpty()) {
-                                item.put("pushedAt", now);
+                                item.put("pushedAt", nowStr);
                             }
-                            item.put("openedAt", now);
-                            state.put("updatedAt", now);
+                            if (item.optLong("lastNotifiedAtMs", 0L) <= 0L) {
+                                item.put("lastNotifiedAtMs", nowMs);
+                            }
+                            item.put("openedAt", nowStr);
+                            state.put("updatedAt", nowStr);
                             writeFileAtomic(new File(context.getFilesDir(), STATE_FILE), state.toString());
                         }
                         return true;
@@ -144,8 +215,8 @@ public final class StateStore {
         }
     }
 
-    public static List<JSONObject> getPendingReminders(Context context) {
-        List<JSONObject> result = new ArrayList<>();
+    public static List<JSONObject> getAllReminders(Context context) {
+        List<JSONObject> result = new ArrayList<JSONObject>();
         synchronized (LOCK) {
             try {
                 JSONObject state = new JSONObject(readStateJson(context));
@@ -153,13 +224,22 @@ public final class StateStore {
                 if (reminders == null) return result;
                 for (int i = 0; i < reminders.length(); i++) {
                     JSONObject item = reminders.optJSONObject(i);
-                    if (item != null && "pending".equals(item.optString("status"))) {
-                        result.add(item);
-                    }
+                    if (item != null) result.add(item);
                 }
             } catch (Exception ignored) {}
         }
         return result;
+    }
+
+    public static long parseIsoOrFallback(String iso, long fallbackMs) {
+        if (iso == null || iso.trim().isEmpty()) return fallbackMs;
+        try {
+            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US);
+            Date d = sdf.parse(iso.trim());
+            return d != null ? d.getTime() : fallbackMs;
+        } catch (Exception e) {
+            return fallbackMs;
+        }
     }
 
     private static String readFile(File file) {

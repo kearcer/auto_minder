@@ -83,7 +83,7 @@ jobs:
           elif [ "$REF_TYPE" = "tag" ]; then
             VERSION_NAME="${REF_NAME#v}"
           else
-            VERSION_NAME="1.2.${RUN_NUM}"
+            VERSION_NAME="1.3.${RUN_NUM}"
           fi
           TAG_NAME="v${VERSION_NAME}"
 

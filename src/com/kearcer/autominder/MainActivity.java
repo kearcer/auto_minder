@@ -43,7 +43,7 @@ public class MainActivity extends Activity {
 
         AlarmReceiver.ensureNotificationChannel(this);
         handleUnlockIntent(getIntent());
-        AlarmScheduler.rescheduleAll(this);
+        AlarmScheduler.syncAlarms(this, false);
 
         webView = new WebView(this);
         setContentView(webView);
@@ -67,6 +67,7 @@ public class MainActivity extends Activity {
         setIntent(intent);
         String unlockedId = handleUnlockIntent(intent);
         if (unlockedId != null && !unlockedId.isEmpty()) {
+            AlarmScheduler.syncAlarms(this, false);
             dispatchJsRefresh(unlockedId);
         }
     }
@@ -75,7 +76,30 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         liveInstance = new WeakReference<MainActivity>(this);
+        if (webView != null) {
+            webView.resumeTimers();
+            webView.onResume();
+        }
         dispatchJsRefresh("");
+    }
+
+    @Override
+    protected void onPause() {
+        if (webView != null) {
+            // Freeze WebView timers, CSS animations, and rendering in background to save battery
+            webView.onPause();
+            webView.pauseTimers();
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (webView != null) {
+            webView.destroy();
+            webView = null;
+        }
+        super.onDestroy();
     }
 
     @Override
@@ -127,10 +151,12 @@ public class MainActivity extends Activity {
         webView.post(new Runnable() {
             @Override
             public void run() {
-                webView.evaluateJavascript(
-                    "if (window.onNativeStateRefresh) { window.onNativeStateRefresh('" + safeId + "'); }",
-                    null
-                );
+                if (webView != null) {
+                    webView.evaluateJavascript(
+                        "if (window.onNativeStateRefresh) { window.onNativeStateRefresh('" + safeId + "'); }",
+                        null
+                    );
+                }
             }
         });
     }
@@ -183,7 +209,13 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void saveState(String json) {
             StateStore.writeStateJson(MainActivity.this, json);
-            AlarmScheduler.rescheduleAll(MainActivity.this);
+            AlarmScheduler.syncAlarms(MainActivity.this, false);
+        }
+
+        @JavascriptInterface
+        public void saveStateQuiet(String json) {
+            // Saves state without touching AlarmManager (used for cards/bugs/coins to save battery)
+            StateStore.writeStateJson(MainActivity.this, json);
         }
 
         @JavascriptInterface
@@ -194,16 +226,27 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void saveConfig(String json) {
             StateStore.writeConfigJson(MainActivity.this, json);
+            AlarmScheduler.syncAlarms(MainActivity.this, false);
         }
 
         @JavascriptInterface
-        public void cancelAlarm(String reminderId) {
-            AlarmScheduler.cancel(MainActivity.this, reminderId);
+        public void saveConfigQuiet(String json) {
+            StateStore.writeConfigJson(MainActivity.this, json);
+        }
+
+        @JavascriptInterface
+        public void dismissNotification(String reminderId) {
+            AlarmReceiver.cancelReminderNotification(MainActivity.this, reminderId);
         }
 
         @JavascriptInterface
         public void syncAlarms() {
-            AlarmScheduler.rescheduleAll(MainActivity.this);
+            AlarmScheduler.syncAlarms(MainActivity.this, true);
+        }
+
+        @JavascriptInterface
+        public String getPowerStats() {
+            return AlarmScheduler.getPowerStats(MainActivity.this).toString();
         }
 
         @JavascriptInterface
@@ -216,7 +259,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void scheduleQuickTest(String reminderId, String title, String note, int delaySeconds) {
             long fireAt = System.currentTimeMillis() + Math.max(2, delaySeconds) * 1000L;
-            AlarmScheduler.schedule(MainActivity.this, reminderId, title, note, fireAt);
+            AlarmScheduler.scheduleQuickTest(MainActivity.this, reminderId, title, note, fireAt);
         }
 
         @JavascriptInterface
@@ -302,11 +345,7 @@ public class MainActivity extends Activity {
                             return;
                         }
                     } catch (Exception ignored) {}
-                    try {
-                        Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
-                        fallback.setData(Uri.parse("package:" + getPackageName()));
-                        startActivity(fallback);
-                    } catch (Exception ignored) {}
+                    openAppDetailsSettings();
                 }
             });
         }
@@ -317,10 +356,10 @@ public class MainActivity extends Activity {
                 Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
                 if (v == null) return;
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    v.vibrate(VibrationEffect.createOneShot(Math.max(15, ms), VibrationEffect.DEFAULT_AMPLITUDE));
+                    v.vibrate(VibrationEffect.createOneShot(Math.max(8, ms), VibrationEffect.DEFAULT_AMPLITUDE));
                 } else {
                     //noinspection deprecation
-                    v.vibrate(Math.max(15, ms));
+                    v.vibrate(Math.max(8, ms));
                 }
             } catch (Exception ignored) {}
         }
@@ -355,10 +394,12 @@ public class MainActivity extends Activity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            webView.evaluateJavascript(
-                                "if (window.onUpdateCheckResult) { window.onUpdateCheckResult(JSON.parse(" + jsonLiteral + ")); }",
-                                null
-                            );
+                            if (webView != null) {
+                                webView.evaluateJavascript(
+                                    "if (window.onUpdateCheckResult) { window.onUpdateCheckResult(JSON.parse(" + jsonLiteral + ")); }",
+                                    null
+                                );
+                            }
                         }
                     });
                 }
@@ -376,11 +417,13 @@ public class MainActivity extends Activity {
                         runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
-                                webView.evaluateJavascript(
-                                    "if (window.onUpdateDownloadProgress) { window.onUpdateDownloadProgress("
-                                        + percent + "," + downloadedBytes + "," + totalBytes + "); }",
-                                    null
-                                );
+                                if (webView != null) {
+                                    webView.evaluateJavascript(
+                                        "if (window.onUpdateDownloadProgress) { window.onUpdateDownloadProgress("
+                                            + percent + "," + downloadedBytes + "," + totalBytes + "); }",
+                                        null
+                                    );
+                                }
                             }
                         });
                     }
@@ -391,11 +434,13 @@ public class MainActivity extends Activity {
                         runOnUiThread(new Runnable() {
                             @Override
                             public void run() {
-                                webView.evaluateJavascript(
-                                    "if (window.onUpdateDownloadDone) { window.onUpdateDownloadDone("
-                                        + (ok ? "true" : "false") + "," + msgLiteral + "); }",
-                                    null
-                                );
+                                if (webView != null) {
+                                    webView.evaluateJavascript(
+                                        "if (window.onUpdateDownloadDone) { window.onUpdateDownloadDone("
+                                            + (ok ? "true" : "false") + "," + msgLiteral + "); }",
+                                        null
+                                    );
+                                }
                             }
                         });
                     }
