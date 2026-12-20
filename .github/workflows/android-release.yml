@@ -14,8 +14,17 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      release_mode:
+        description: 'Release mode: auto (patch if only assets/www changed), patch, or full'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - patch
+          - full
       version_name:
-        description: 'Optional version name (e.g. 1.3.0; leave empty for auto 1.2.<run_number>)'
+        description: 'Optional version name (e.g. 1.4.0; leave empty for auto 1.4.<run_number>)'
         required: false
         default: ''
       release_notes:
@@ -39,77 +48,145 @@ jobs:
         with:
           fetch-depth: 2
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Cache 10,809-card bundle
-        id: cards-cache
-        uses: actions/cache@v4
-        with:
-          path: .cards-cache/cards-bundle.zip
-          key: cards-bundle-v1
-
-      - name: Download cards-bundle.zip from cards-v1 release
-        if: steps.cards-cache.outputs.cache-hit != 'true'
+      - name: Compute version and detect patch vs full release
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p .cards-cache
-          if ! gh release download cards-v1 -p cards-bundle.zip -D .cards-cache; then
-            echo "::error::Missing release tag 'cards-v1' with asset 'cards-bundle.zip'. Upload dist/cards-bundle.zip once to tag 'cards-v1' (marked as prerelease) and re-run."
-            exit 1
-          fi
-
-      - name: Unpack cards into assets/cards
-        run: |
-          mkdir -p assets/cards
-          unzip -q -o .cards-cache/cards-bundle.zip -d assets/cards
-          echo "Unpacked card files: $(ls assets/cards | wc -l)"
-
-      - name: Compute version and patch manifest
-        id: ver
-        env:
+          INPUT_MODE: ${{ github.event.inputs.release_mode }}
           INPUT_VER: ${{ github.event.inputs.version_name }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           RUN_NUM: ${{ github.run_number }}
         run: |
+          set -euo pipefail
           VERSION_CODE=$((10 + RUN_NUM))
           if [ -n "$INPUT_VER" ]; then
             VERSION_NAME="${INPUT_VER#v}"
           elif [ "$REF_TYPE" = "tag" ]; then
             VERSION_NAME="${REF_NAME#v}"
           else
-            VERSION_NAME="1.3.${RUN_NUM}"
+            VERSION_NAME="1.4.${RUN_NUM}"
           fi
           TAG_NAME="v${VERSION_NAME}"
 
-          python3 - "$VERSION_CODE" "$VERSION_NAME" <<'PY'
-          import re, sys
-          code, name = sys.argv[1], sys.argv[2]
+          mkdir -p .prev-manifest dist build
+          gh release download --pattern update-manifest.json -D .prev-manifest >/dev/null 2>&1 || true
+
+          CHANGED_FILES="$(git diff --name-only HEAD~1 HEAD 2>/dev/null || true)"
+          echo "Changed files:"
+          echo "$CHANGED_FILES"
+
+          python3 - "$VERSION_CODE" "$VERSION_NAME" "$TAG_NAME" "${INPUT_MODE:-auto}" "$CHANGED_FILES" <<'PY'
+          import json, os, re, sys
+
+          ver_code = int(sys.argv[1])
+          ver_name = sys.argv[2]
+          tag_name = sys.argv[3]
+          req_mode = (sys.argv[4] or "auto").strip().lower()
+          changed = [x.strip() for x in sys.argv[5].splitlines() if x.strip()]
+
+          prev_min_native = 0
+          prev_apk_url = ""
+          prev_apk_size = 0
+          prev_path = ".prev-manifest/update-manifest.json"
+          if os.path.isfile(prev_path):
+              try:
+                  with open(prev_path, "r", encoding="utf-8") as f:
+                      prev = json.load(f)
+                  prev_min_native = int(prev.get("minNativeCode") or 0)
+                  prev_apk_url = str(prev.get("apkUrl") or "")
+                  prev_apk_size = int(prev.get("apkSize") or 0)
+              except Exception:
+                  pass
+
+          native_prefixes = ("src/", "res/", "AndroidManifest.xml", "scripts/", ".github/workflows/android-release.yml")
+          touched_native = any(any(c == p or c.startswith(p) for p in native_prefixes) for c in changed)
+
+          if req_mode == "full":
+              needs_full = True
+          elif req_mode == "patch" and prev_min_native > 0 and prev_apk_url:
+              needs_full = False
+          else:
+              needs_full = touched_native or (prev_min_native <= 0) or (not prev_apk_url)
+
+          min_native_code = ver_code if needs_full else prev_min_native
+
+          # Patch version strings in manifest & app.js
           with open("AndroidManifest.xml", "r", encoding="utf-8") as f:
               m = f.read()
-          m = re.sub(r'android:versionCode="\d+"', f'android:versionCode="{code}"', m)
-          m = re.sub(r'android:versionName="[^"]+"', f'android:versionName="{name}"', m)
+          m = re.sub(r'android:versionCode="\d+"', f'android:versionCode="{ver_code}"', m)
+          m = re.sub(r'android:versionName="[^"]+"', f'android:versionName="{ver_name}"', m)
           with open("AndroidManifest.xml", "w", encoding="utf-8") as f:
               f.write(m)
 
           with open("assets/www/app.js", "r", encoding="utf-8") as f:
               js = f.read()
-          js = re.sub(r"const APP_VERSION = '[^']+';", f"const APP_VERSION = '{name}';", js, count=1)
+          js = re.sub(r"const APP_VERSION = '[^']+';", f"const APP_VERSION = '{ver_name}';", js, count=1)
           with open("assets/www/app.js", "w", encoding="utf-8") as f:
               f.write(js)
+
+          out = os.environ["GITHUB_OUTPUT"]
+          with open(out, "a", encoding="utf-8") as f:
+              f.write(f"version_code={ver_code}\n")
+              f.write(f"version_name={ver_name}\n")
+              f.write(f"tag_name={tag_name}\n")
+              f.write(f"needs_full_apk={'true' if needs_full else 'false'}\n")
+              f.write(f"min_native_code={min_native_code}\n")
+              f.write(f"prev_apk_url={prev_apk_url}\n")
+              f.write(f"prev_apk_size={prev_apk_size}\n")
+
+          print(f"Release plan: {tag_name} (code={ver_code}, mode={'FULL APK' if needs_full else 'WEB PATCH'}, minNativeCode={min_native_code})")
           PY
 
-          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
-          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
-          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
-          echo "Building Auto Minder ${TAG_NAME} (versionCode=${VERSION_CODE})"
+      - name: Pack lightweight web hot-patch (www-patch.zip)
+        run: |
+          python3 - <<'PY'
+          import os, zipfile
+          os.makedirs("dist", exist_ok=True)
+          with zipfile.ZipFile("dist/www-patch.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+              for root, _, files in os.walk("assets/www"):
+                  for fn in sorted(files):
+                      full = os.path.join(root, fn)
+                      rel = os.path.relpath(full, "assets/www").replace("\\", "/")
+                      zf.write(full, rel)
+          print(f"Packed dist/www-patch.zip: {os.path.getsize('dist/www-patch.zip')} bytes")
+          PY
 
-      - name: Build & sign Android APK
+      - name: Set up JDK 17 (Full APK only)
+        if: steps.plan.outputs.needs_full_apk == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache 10,809-card bundle (Full APK only)
+        if: steps.plan.outputs.needs_full_apk == 'true'
+        id: cards-cache
+        uses: actions/cache@v4
+        with:
+          path: .cards-cache/cards-bundle.zip
+          key: cards-bundle-v1
+
+      - name: Download cards-bundle.zip from cards-v1 release (Full APK only)
+        if: steps.plan.outputs.needs_full_apk == 'true' && steps.cards-cache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p .cards-cache
+          if ! gh release download cards-v1 -p cards-bundle.zip -D .cards-cache; then
+            echo "::error::Missing release tag 'cards-v1' with asset 'cards-bundle.zip'."
+            exit 1
+          fi
+
+      - name: Unpack cards into assets/cards (Full APK only)
+        if: steps.plan.outputs.needs_full_apk == 'true'
+        run: |
+          mkdir -p assets/cards
+          unzip -q -o .cards-cache/cards-bundle.zip -d assets/cards
+          echo "Unpacked card files: $(ls assets/cards | wc -l)"
+
+      - name: Build & sign Android APK (Full APK only)
+        if: steps.plan.outputs.needs_full_apk == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS || 'autominder2026' }}
@@ -122,7 +199,7 @@ jobs:
           echo "Using build-tools: $BT_DIR"
           echo "Using platform jar: $PLATFORM_JAR"
 
-          rm -rf build dist
+          rm -rf build keystore
           mkdir -p build/gen build/classes build/dex dist keystore
 
           "$BT_DIR/aapt2" compile --dir res -o build/res.zip
@@ -167,28 +244,77 @@ jobs:
           "$BT_DIR/apksigner" verify --print-certs dist/auto-minder.apk
           ls -lh dist/auto-minder.apk
 
-      - name: Publish GitHub Release
+      - name: Generate update-manifest.json and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG_NAME: ${{ steps.ver.outputs.tag_name }}
-          VERSION_CODE: ${{ steps.ver.outputs.version_code }}
+          REPO: ${{ github.repository }}
+          TAG_NAME: ${{ steps.plan.outputs.tag_name }}
+          VERSION_NAME: ${{ steps.plan.outputs.version_name }}
+          VERSION_CODE: ${{ steps.plan.outputs.version_code }}
+          MIN_NATIVE_CODE: ${{ steps.plan.outputs.min_native_code }}
+          NEEDS_FULL: ${{ steps.plan.outputs.needs_full_apk }}
+          PREV_APK_URL: ${{ steps.plan.outputs.prev_apk_url }}
+          PREV_APK_SIZE: ${{ steps.plan.outputs.prev_apk_size }}
           CUSTOM_NOTES: ${{ github.event.inputs.release_notes }}
         run: |
+          set -euo pipefail
           COMMIT_MSG="$(git log -1 --pretty=%s)"
           NOTES="${CUSTOM_NOTES:-$COMMIT_MSG}"
+
+          python3 - "$REPO" "$TAG_NAME" "$VERSION_NAME" "$VERSION_CODE" "$MIN_NATIVE_CODE" "$NEEDS_FULL" "$PREV_APK_URL" "$PREV_APK_SIZE" "$NOTES" <<'PY'
+          import json, os, sys
+
+          repo, tag, ver_name, ver_code, min_native, needs_full, prev_apk_url, prev_apk_size, notes = sys.argv[1:10]
+          is_full = needs_full == "true"
+          patch_size = os.path.getsize("dist/www-patch.zip")
+          patch_url = f"https://github.com/{repo}/releases/download/{tag}/www-patch.zip"
+
+          if is_full:
+              apk_size = os.path.getsize("dist/auto-minder.apk")
+              apk_url = f"https://github.com/{repo}/releases/download/{tag}/auto-minder.apk"
+          else:
+              apk_size = int(prev_apk_size or 0)
+              apk_url = prev_apk_url
+
+          manifest = {
+              "versionName": ver_name,
+              "tagName": tag,
+              "versionCode": int(ver_code),
+              "minNativeCode": int(min_native),
+              "updateType": "full" if is_full else "patch",
+              "patchUrl": patch_url,
+              "patchSize": patch_size,
+              "apkUrl": apk_url,
+              "apkSize": apk_size,
+              "notes": notes,
+          }
+          with open("dist/update-manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          print(json.dumps(manifest, ensure_ascii=False, indent=2))
+          PY
+
+          mkdir -p build
+          if [ "$NEEDS_FULL" = "true" ]; then
+            MODE_DESC="完整安装包（含底层原生升级 + 内置 10,809 张高清卡池）"
+            ASSETS=("dist/auto-minder.apk" "dist/www-patch.zip" "dist/update-manifest.json")
+          else
+            MODE_DESC="轻量热补丁（仅约 $(( $(stat -c%s dist/www-patch.zip) / 1024 )) KB，App 内秒级生效，无需重装）"
+            ASSETS=("dist/www-patch.zip" "dist/update-manifest.json")
+          fi
+
           cat > build/release-notes.md <<EOF
           <!-- versionCode:${VERSION_CODE} -->
           ${NOTES}
 
-          - 安装方式：在手机 Auto Minder「设置 → 在线检查更新」一键下载覆盖安装
-          - 内置卡池：10,809 张游戏王中文高清实卡（离线即用）
+          - 更新类型：${MODE_DESC}
+          - 安装方式：在手机 Auto Minder「设置 → 应用更新 → 检查更新」一键更新
           EOF
 
           if gh release view "$TAG_NAME" >/dev/null 2>&1; then
-            gh release upload "$TAG_NAME" dist/auto-minder.apk --clobber
+            gh release upload "$TAG_NAME" "${ASSETS[@]}" --clobber
             gh release edit "$TAG_NAME" --notes-file build/release-notes.md --latest
           else
-            gh release create "$TAG_NAME" dist/auto-minder.apk \
+            gh release create "$TAG_NAME" "${ASSETS[@]}" \
               --title "Auto Minder ${TAG_NAME}" \
               --notes-file build/release-notes.md \
               --latest

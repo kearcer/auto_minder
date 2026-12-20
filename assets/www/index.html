@@ -8,180 +8,191 @@
 </head>
 <body>
   <div id="app">
-    <!-- TAB 1: 待办宝箱 -->
+    <!-- TAB 1: 待办 -->
     <section id="tab-home" class="tab-page active">
-      <div class="head-row">
+      <header class="page-head">
         <div>
           <h1 class="page-title">Auto Minder</h1>
-          <p class="page-sub">精准闹钟 · 未开宝箱每 30 分钟提醒 · 后台省电</p>
+          <p class="page-sub" id="home-sub-line">离线精准提醒 · 开箱集卡</p>
         </div>
-        <div class="pill-badge" id="home-alarm-badge">🔋 省电守护</div>
+        <div class="status-pill" id="home-alarm-badge">
+          <span class="status-dot"></span>
+          <span>省电守护</span>
+        </div>
+      </header>
+
+      <!-- 权限提示横幅 -->
+      <div id="perm-banner" class="notice-banner hidden">
+        <div class="notice-body">
+          <strong>提醒权限未完整开启</strong>
+          <span id="perm-banner-desc">开启通知、精准闹钟与电池白名单以确保锁屏准点响铃</span>
+        </div>
+        <button type="button" class="btn-outline-sm" id="btn-banner-perm">前往设置</button>
       </div>
 
-      <!-- 权限提醒横幅（未授权时自动显示） -->
-      <div id="perm-banner" class="perm-banner hidden">
-        <div class="perm-text">
-          <strong>建议开启系统提醒权限</strong>
-          <span id="perm-banner-desc">开启通知、精准闹钟与电池白名单，确保锁屏准点响铃。</span>
-        </div>
-        <button class="btn-mini-amber" id="btn-banner-perm">去设置</button>
-      </div>
-
-      <!-- 累计金币横幅 -->
-      <div class="hero-card">
-        <div class="hero-glow"></div>
-        <div class="bet">
+      <!-- 资产卡 -->
+      <div class="pass-card">
+        <div class="pass-top">
           <div>
-            <div class="hero-label">当前可用金币</div>
-            <div class="hero-coins-row">
-              <span class="hero-coin-icon">🪙</span>
-              <span class="hero-coins" id="home-coins">0</span>
-            </div>
+            <div class="pass-kicker">可用金币</div>
+            <div class="pass-amount num" id="home-coins">0</div>
           </div>
-          <div class="hero-stats">
-            <div class="stat-chip">
-              <span class="stat-num" id="home-chest-count">0</span>
-              <span class="stat-label">待开宝箱</span>
+          <div class="pass-metrics">
+            <div class="pass-metric">
+              <span class="pass-metric-val num" id="home-chest-count">0</span>
+              <span class="pass-metric-key">待开宝箱</span>
             </div>
-            <div class="stat-chip">
-              <span class="stat-num" id="home-pending-count">0</span>
-              <span class="stat-label">待提醒</span>
+            <div class="pass-divider"></div>
+            <div class="pass-metric">
+              <span class="pass-metric-val num" id="home-pending-count">0</span>
+              <span class="pass-metric-key">待提醒</span>
             </div>
           </div>
         </div>
-        <div class="hero-footer bet">
-          <span id="home-status-hint">全部数据保存在本机，断网也能准点提醒</span>
-          <span id="home-go-cards" class="hero-link hidden">去抽 10 连包 ›</span>
+        <div class="pass-foot">
+          <span id="home-status-hint">数据仅存于本机 · 满 100 金币可抽 10 连包</span>
+          <button type="button" id="home-go-cards" class="pass-cta hidden">去抽卡 ›</button>
         </div>
       </div>
 
-      <!-- 快速新建提醒 -->
-      <div class="card panel">
-        <div class="section-title">新建定时提醒</div>
-        <div class="sub">默认当前时刻，点击时刻可滑动滚轮快选；未开宝箱每半小时重复提醒</div>
+      <!-- 新建提醒 -->
+      <div class="surface composer">
+        <div class="composer-head">
+          <span class="section-label">新建提醒</span>
+          <span class="micro-hint">默认当前时刻 · 滑动快选</span>
+        </div>
 
         <div class="picker-row">
-          <label class="picker-box">
-            <span class="picker-label">提醒日期</span>
-            <input type="date" id="input-date" class="native-picker" />
+          <label class="picker-cell">
+            <span class="picker-kicker">日期</span>
+            <input type="date" id="input-date" class="native-date num" />
           </label>
-          <button type="button" id="btn-pick-home-time" class="picker-box picker-btn">
-            <span class="picker-label">提醒时刻（滑动选）</span>
+          <button type="button" id="btn-pick-home-time" class="picker-cell picker-trigger">
+            <span class="picker-kicker">时刻</span>
             <span class="picker-val-row">
-              <strong id="input-time-display">08:00</strong>
-              <span class="picker-caret">▾</span>
+              <strong id="input-time-display" class="num">08:00</strong>
+              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
             </span>
           </button>
         </div>
 
-        <input type="text" id="input-title" class="text-input title-input" maxlength="60" placeholder="写一件要提醒的事情（例如：吃饭、交房租、取快递）" />
-        <input type="text" id="input-note" class="text-input note-input" maxlength="120" placeholder="补充备注（可选）" />
+        <input type="text" id="input-title" class="field-input title-input" maxlength="60" placeholder="要提醒什么事情？" />
+        <input type="text" id="input-note" class="field-input note-input" maxlength="120" placeholder="备注（可选）" />
 
-        <button id="btn-add-reminder" class="btn-primary full-btn">✨ 添加精准定时提醒</button>
+        <button type="button" id="btn-add-reminder" class="btn-solid full-btn">添加提醒</button>
       </div>
 
       <!-- 筛选条 -->
-      <div class="filter-bar" id="home-filter-bar">
-        <button class="filter-tab active" data-filter="all">全部 (<span id="fc-all">0</span>)</button>
-        <button class="filter-tab" data-filter="chest_ready">宝箱 (<span id="fc-chest">0</span>)</button>
-        <button class="filter-tab" data-filter="active">进行中 (<span id="fc-active">0</span>)</button>
-        <button class="filter-tab" data-filter="opened">已开箱 (<span id="fc-opened">0</span>)</button>
+      <div class="seg-bar" id="home-filter-bar">
+        <button type="button" class="seg-item active" data-filter="all">全部 <span class="seg-num num" id="fc-all">0</span></button>
+        <button type="button" class="seg-item" data-filter="chest_ready">宝箱 <span class="seg-num num" id="fc-chest">0</span></button>
+        <button type="button" class="seg-item" data-filter="active">进行中 <span class="seg-num num" id="fc-active">0</span></button>
+        <button type="button" class="seg-item" data-filter="opened">已开箱 <span class="seg-num num" id="fc-opened">0</span></button>
       </div>
 
       <div id="reminder-list"></div>
     </section>
 
-    <!-- TAB 2: 抽卡卡册 -->
+    <!-- TAB 2: 卡册 -->
     <section id="tab-cards" class="tab-page">
-      <div class="head-row">
+      <header class="page-head">
         <div>
           <h1 class="page-title">抽卡卡册</h1>
-          <p class="page-sub">100 金币一包 · 10 张高清游戏王中文实卡</p>
+          <p class="page-sub">100 金币一包 · 每包 10 张游戏王实卡</p>
         </div>
-        <div class="coin-pill">🪙 <span id="cards-coins">0</span></div>
-      </div>
+        <div class="coin-tag num">
+          <svg class="ic-coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 10h5"/></svg>
+          <span id="cards-coins">0</span>
+        </div>
+      </header>
 
-      <div class="pack-banner">
-        <div class="pack-aurora"></div>
+      <div class="pack-vault">
         <div class="pack-top">
-          <div class="pack-art">
+          <div class="pack-sleeve">
             <div class="pack-foil">
               <div class="pack-logo">DUEL LINKS</div>
               <div class="pack-name">典藏补充包</div>
-              <div class="pack-badge-10">10 张入</div>
+              <div class="pack-badge-10 num">10 CARDS</div>
             </div>
           </div>
           <div class="pack-info">
-            <div class="pack-title">游戏王决斗补充包</div>
-            <div class="pack-desc">离线内置 <span id="catalog-size">10809</span> 张高清无字卡图 + 独立矢量中文效果</div>
+            <div class="pack-title">决斗补充包</div>
+            <div class="pack-desc">离线收录 <span id="catalog-size" class="num">10809</span> 张高清无字卡图，独立矢量中文卡面</div>
             <div class="pack-rules">
-              <span class="rule-pill">100 🪙 / 包</span>
-              <span class="rule-pill gold">第10张保底 SR/UR</span>
+              <span class="rule-chip num">100 金币 / 包</span>
+              <span class="rule-chip gold">第 10 张保底 SR / UR</span>
             </div>
-            <div class="pack-rates">概率：UR 6% · SR 16% · R 33% · N 45%</div>
+            <div class="pack-rates num">UR 6% · SR 16% · R 33% · N 45%</div>
           </div>
         </div>
 
-        <button id="btn-buy-pack" class="buy-btn locked">金币不足，还差 100 🪙</button>
+        <button type="button" id="btn-buy-pack" class="buy-btn locked">金币不足，还差 100 金币</button>
 
-        <div class="pack-stats bet">
-          <span>已开卡包：<strong id="packs-opened">0</strong> 包</span>
-          <span>图鉴：<strong id="owned-unique">0</strong> / <span id="catalog-size-2">10809</span>（共 <span id="owned-copies">0</span> 张）</span>
+        <div class="pack-foot num">
+          <span>已开 <strong id="packs-opened">0</strong> 包</span>
+          <span>图鉴 <strong id="owned-unique">0</strong> / <span id="catalog-size-2">10809</span>（共 <span id="owned-copies">0</span> 张）</span>
         </div>
       </div>
 
-      <div class="album-head bet">
-        <div class="section-title">我的卡册</div>
-        <span class="sub">点击卡牌看高清完整效果</span>
+      <div class="section-row">
+        <span class="section-label">我的收藏</span>
+        <span class="micro-hint">点击查看高清效果</span>
       </div>
 
-      <input type="search" id="album-search" class="text-input search-input" placeholder="🔍 搜索已收集的卡名或效果关键词..." />
+      <div class="search-wrap">
+        <svg class="search-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="album-search" class="field-input search-input" placeholder="搜索已收集的卡名或效果..." />
+      </div>
 
-      <div class="filter-bar" id="album-filter-bar">
-        <button class="filter-tab active" data-rarity="ALL">全部 (<span id="rc-ALL">0</span>)</button>
-        <button class="filter-tab ur" data-rarity="UR">UR (<span id="rc-UR">0</span>)</button>
-        <button class="filter-tab sr" data-rarity="SR">SR (<span id="rc-SR">0</span>)</button>
-        <button class="filter-tab r" data-rarity="R">R (<span id="rc-R">0</span>)</button>
-        <button class="filter-tab n" data-rarity="N">N (<span id="rc-N">0</span>)</button>
+      <div class="seg-bar" id="album-filter-bar">
+        <button type="button" class="seg-item active" data-rarity="ALL">全部 <span class="seg-num num" id="rc-ALL">0</span></button>
+        <button type="button" class="seg-item ur" data-rarity="UR">UR <span class="seg-num num" id="rc-UR">0</span></button>
+        <button type="button" class="seg-item sr" data-rarity="SR">SR <span class="seg-num num" id="rc-SR">0</span></button>
+        <button type="button" class="seg-item r" data-rarity="R">R <span class="seg-num num" id="rc-R">0</span></button>
+        <button type="button" class="seg-item n" data-rarity="N">N <span class="seg-num num" id="rc-N">0</span></button>
       </div>
 
       <div id="album-grid" class="album-grid"></div>
-      <button id="btn-album-more" class="btn-ghost full-btn hidden">加载更多卡牌</button>
-      <div id="album-empty" class="card panel empty hidden">
-        <div class="empty-icon">🃏</div>
-        <div id="album-empty-text">还没有抽到卡牌，攒够 100 金币来开第一包吧！</div>
+      <button type="button" id="btn-album-more" class="btn-subtle full-btn hidden">加载更多卡牌</button>
+      <div id="album-empty" class="surface empty-card hidden">
+        <svg class="empty-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="12" height="17" rx="2"/><path d="M8 7h4M16 6h2a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-8"/></svg>
+        <div id="album-empty-text">还没有抽到卡牌，攒够 100 金币来开第一包</div>
       </div>
     </section>
 
-    <!-- TAB 3: 金币宝库 -->
+    <!-- TAB 3: 金库 -->
     <section id="tab-treasury" class="tab-page">
-      <h1 class="page-title">金币宝库</h1>
-      <p class="page-sub">开宝箱赚 30~100 金币，满 100 金币抽 10 张游戏王实卡</p>
+      <header class="page-head">
+        <div>
+          <h1 class="page-title">金币宝库</h1>
+          <p class="page-sub">开箱 +30~100 金币 · 购包 -100 金币</p>
+        </div>
+      </header>
 
       <div class="vault-card">
-        <div class="vault-label">当前可用金币</div>
-        <div class="vault-total">🪙 <span id="vault-coins">0</span></div>
-        <button id="btn-vault-cards" class="vault-cta">查看抽卡卡册 ›</button>
+        <div class="vault-kicker">当前可用余额</div>
+        <div class="vault-total num"><span id="vault-coins">0</span> <span class="vault-unit">金币</span></div>
+        <button type="button" id="btn-vault-cards" class="vault-cta">前往抽卡卡册 ›</button>
         <div class="vault-grid">
           <div class="vault-stat">
-            <div class="vault-val" id="vault-earned">0</div>
+            <div class="vault-val num" id="vault-earned">0</div>
             <div class="vault-key">累计获得</div>
           </div>
           <div class="vault-stat">
-            <div class="vault-val" id="vault-chests">0</div>
+            <div class="vault-val num" id="vault-chests">0</div>
             <div class="vault-key">已开宝箱</div>
           </div>
           <div class="vault-stat">
-            <div class="vault-val" id="vault-packs">0</div>
+            <div class="vault-val num" id="vault-packs">0</div>
             <div class="vault-key">已购卡包</div>
           </div>
         </div>
       </div>
 
-      <div class="card panel">
-        <div class="bet">
-          <div class="section-title">金币收支明细</div>
-          <span class="sub">开箱 +30~100 · 购包 -100</span>
+      <div class="surface panel">
+        <div class="panel-head">
+          <span class="section-label">收支明细</span>
+          <span class="micro-hint">按时间倒序</span>
         </div>
         <div id="ledger-list"></div>
       </div>
@@ -189,163 +200,175 @@
 
     <!-- TAB 4: 设置 -->
     <section id="tab-settings" class="tab-page">
-      <h1 class="page-title">本机设置</h1>
-      <p class="page-sub">纯安卓离线自用版 · 后台零常驻服务 · 极低耗电</p>
+      <header class="page-head">
+        <div>
+          <h1 class="page-title">设置</h1>
+          <p class="page-sub">离线本机运行 · 零常驻后台服务</p>
+        </div>
+        <span class="ver-pill num" id="app-ver-pill">v1.4.0</span>
+      </header>
 
       <!-- 权限自检 -->
-      <div class="card panel">
-        <div class="section-title">手机提醒权限检查（首次设置一次即可）</div>
-        <div class="sub">为防止国产手机锁屏后延迟闹钟，建议全部开启</div>
-
-        <div class="perm-row bet">
-          <div>
-            <div class="field-label">系统通知权限</div>
-            <div class="sub" id="perm-notif-status">检测中...</div>
-          </div>
-          <button class="btn-secondary small-btn" id="btn-open-notif">去开启</button>
+      <div class="surface panel">
+        <div class="panel-head">
+          <span class="section-label">系统提醒权限</span>
+          <span class="micro-hint">首次配置一次即可</span>
         </div>
 
-        <div class="perm-row bet">
-          <div>
-            <div class="field-label">后台电池无限制（防杀后台）</div>
-            <div class="sub" id="perm-battery-status">检测中...</div>
+        <div class="list-row">
+          <div class="row-copy">
+            <div class="row-title">系统通知</div>
+            <div class="row-desc" id="perm-notif-status">检测中...</div>
           </div>
-          <button class="btn-secondary small-btn" id="btn-open-battery">去设置</button>
+          <button type="button" class="btn-outline-sm" id="btn-open-notif">设置</button>
         </div>
 
-        <div class="perm-row bet">
-          <div>
-            <div class="field-label">精准闹钟与提醒权限</div>
-            <div class="sub" id="perm-alarm-status">检测中...</div>
+        <div class="list-row">
+          <div class="row-copy">
+            <div class="row-title">电池无限制</div>
+            <div class="row-desc" id="perm-battery-status">检测中...</div>
           </div>
-          <button class="btn-secondary small-btn" id="btn-open-alarm">去开启</button>
+          <button type="button" class="btn-outline-sm" id="btn-open-battery">设置</button>
         </div>
 
-        <div class="perm-row bet">
-          <div>
-            <div class="field-label">国产手机「自启动」开关（必开）</div>
-            <div class="sub">小米/OPPO/vivo/华为请在应用详情中开启「自启动」，否则划掉后台不会按时响铃</div>
+        <div class="list-row">
+          <div class="row-copy">
+            <div class="row-title">精准闹钟与提醒</div>
+            <div class="row-desc" id="perm-alarm-status">检测中...</div>
           </div>
-          <button class="btn-ghost small-btn" id="btn-open-details">应用详情</button>
+          <button type="button" class="btn-outline-sm" id="btn-open-alarm">设置</button>
         </div>
 
-        <button class="btn-primary full-btn mt12" id="btn-test-notif-3s">🔔 3 秒后发一条真实系统通知测试</button>
+        <div class="list-row">
+          <div class="row-copy">
+            <div class="row-title">系统自启动</div>
+            <div class="row-desc">国产 ROM 请在应用详情中允许自启动</div>
+          </div>
+          <button type="button" class="btn-outline-sm" id="btn-open-details">应用详情</button>
+        </div>
+
+        <button type="button" class="btn-subtle full-btn mt12" id="btn-test-notif-3s">3 秒后发送一条测试通知</button>
       </div>
 
-      <!-- 重复提醒与省电优化 -->
-      <div class="card panel">
-        <div class="section-title">🔋 未开宝箱重复提醒与后台省电</div>
-        <div class="power-summary" id="power-stats-text">
-          单闹钟串联调度 + 切后台自动冻结渲染与定时器（空闲时 0 闹钟、0 后台耗电）
+      <!-- 重复提醒与省电 -->
+      <div class="surface panel">
+        <div class="panel-head">
+          <span class="section-label">宝箱复提醒与省电</span>
+        </div>
+        <div class="power-strip" id="power-stats-text">
+          单闹钟链式调度，空闲 0 唤醒、后台自动冻结渲染
         </div>
 
-        <div class="field-row bet">
-          <div style="flex:1;padding-right:10px;">
-            <div class="field-label">未开宝箱每 30 分钟重复提醒</div>
-            <div class="sub">提醒响起或点开后若未开宝箱，每半小时再弹一次，开箱即停</div>
+        <div class="list-row">
+          <div class="row-copy">
+            <div class="row-title">未开宝箱每 30 分钟重复提醒</div>
+            <div class="row-desc">未点开宝箱时每隔半小时复提一次，开箱即停</div>
           </div>
-          <input type="checkbox" id="cfg-nag-enabled" class="switch-box" checked />
+          <label class="toggle">
+            <input type="checkbox" id="cfg-nag-enabled" checked />
+            <span class="toggle-track"></span>
+          </label>
         </div>
 
-        <div class="field-row bet">
-          <div style="flex:1;padding-right:10px;">
-            <div class="field-label">夜间免打扰（23:00 ~ 07:30）</div>
-            <div class="sub">开启后夜间暂停 30 分钟重复提醒，次日 07:30 自动继续</div>
+        <div class="list-row">
+          <div class="row-copy">
+            <div class="row-title">夜间免打扰（23:00 – 07:30）</div>
+            <div class="row-desc">夜间暂停 30 分钟复提醒，次日 07:30 继续</div>
           </div>
-          <input type="checkbox" id="cfg-nag-quiet" class="switch-box" />
+          <label class="toggle">
+            <input type="checkbox" id="cfg-nag-quiet" />
+            <span class="toggle-track"></span>
+          </label>
         </div>
       </div>
 
       <!-- 问题反馈 / Bug 记录本 -->
-      <div class="card panel">
-        <div class="bet">
-          <div>
-            <div class="section-title">🐛 提 Bug / 问题记录本</div>
-            <div class="sub">平时碰到问题随手记下，一键复制全部发出去排查</div>
-          </div>
-          <span class="bug-count-pill" id="bug-count-pill">0 条</span>
+      <div class="surface panel">
+        <div class="panel-head">
+          <span class="section-label">问题与需求记录本</span>
+          <span class="count-pill num" id="bug-count-pill">0 条</span>
         </div>
+        <div class="row-desc mb10">遇到问题随手记下，一键复制 Markdown 发出去排查</div>
 
         <div class="btn-grid">
-          <button class="btn-primary" id="btn-open-bug-modal">➕ 记录一个 Bug</button>
-          <button class="btn-secondary" id="btn-copy-all-bugs">📋 一键复制全部</button>
+          <button type="button" class="btn-solid" id="btn-open-bug-modal">记录新问题</button>
+          <button type="button" class="btn-subtle" id="btn-copy-all-bugs">复制全部</button>
         </div>
 
         <div id="bug-list" class="bug-list"></div>
-        <button id="btn-clear-bugs" class="btn-ghost full-btn mt8 hidden">清空全部已记录 Bug</button>
+        <button type="button" id="btn-clear-bugs" class="btn-danger-ghost full-btn mt10 hidden">清空全部已记录问题</button>
       </div>
 
-      <!-- 应用版本与在线覆盖升级 -->
-      <div class="card panel">
-        <div class="bet">
-          <div>
-            <div class="section-title">🚀 在线检查更新（覆盖安装）</div>
-            <div class="sub">从 GitHub Releases 自动获取 CI/CD 最新安装包并覆盖重装</div>
-          </div>
-          <span class="ver-pill" id="app-ver-pill">v1.3.0</span>
+      <!-- 在线更新（支持热补丁与整包） -->
+      <div class="surface panel">
+        <div class="panel-head">
+          <span class="section-label">应用更新</span>
+          <span class="patch-pill hidden" id="active-patch-pill">热补丁生效中</span>
         </div>
+        <div class="row-desc">小改动自动下发几十 KB 热补丁秒级更新；底层改动自动切换整包覆盖安装</div>
 
         <div class="btn-grid mt12">
-          <input type="text" id="cfg-update-owner" class="text-input" placeholder="GitHub 用户名" value="kearcer" />
-          <input type="text" id="cfg-update-repo" class="text-input" placeholder="仓库名" value="auto_minder" />
+          <input type="text" id="cfg-update-owner" class="field-input compact-input" placeholder="GitHub 用户名" value="kearcer" />
+          <input type="text" id="cfg-update-repo" class="field-input compact-input" placeholder="仓库名" value="auto_minder" />
         </div>
 
-        <div class="btn-grid mt12">
-          <button class="btn-primary" id="btn-check-update">🔄 检查最新版本</button>
-          <button class="btn-ghost" id="btn-save-update-cfg">保存更新源</button>
+        <div class="btn-grid mt10">
+          <button type="button" class="btn-solid" id="btn-check-update">检查更新</button>
+          <button type="button" class="btn-subtle" id="btn-save-update-cfg">保存更新源</button>
         </div>
 
-        <div id="update-result-box" class="update-box hidden">
-          <div class="bet">
-            <strong id="update-title">发现新版本</strong>
-            <span class="sub" id="update-size"></span>
+        <div id="update-result-box" class="update-card hidden">
+          <div class="update-top">
+            <div class="update-title-wrap">
+              <strong id="update-title">发现新版本</strong>
+              <span class="update-mode-tag" id="update-mode-tag">热补丁</span>
+            </div>
+            <span class="micro-hint num" id="update-size"></span>
           </div>
           <div id="update-notes" class="update-notes"></div>
           <div id="update-progress-wrap" class="progress-wrap hidden">
             <div class="progress-track"><div id="update-progress-bar" class="progress-fill" style="width:0%"></div></div>
-            <div id="update-progress-text" class="sub" style="margin-top:4px;">准备下载...</div>
+            <div id="update-progress-text" class="micro-hint mt6">准备下载...</div>
           </div>
-          <button class="btn-primary full-btn mt8" id="btn-install-update">⬇️ 立即下载并覆盖安装</button>
+          <button type="button" class="btn-solid full-btn mt10" id="btn-install-update">立即更新</button>
+          <button type="button" class="link-btn full-btn mt6 hidden" id="btn-install-full-fallback">改用完整安装包覆盖安装</button>
         </div>
+
+        <button type="button" id="btn-revert-patch" class="btn-subtle full-btn mt10 hidden">回退热补丁（恢复安装包内置版本）</button>
       </div>
 
-      <!-- 本地快速体验 -->
-      <div class="card panel">
-        <div class="section-title">本地快速体验</div>
-        <div class="sub">一键生成待开宝箱，马上体验开箱攒金币 + 100 金币抽 10 张游戏王实卡</div>
-        <div class="btn-grid">
-          <button class="btn-secondary" id="btn-demo-1">模拟 1 个宝箱</button>
-          <button class="btn-primary" id="btn-demo-3">🎁 模拟 3 个宝箱</button>
+      <!-- 调试与备份 -->
+      <div class="surface panel">
+        <div class="panel-head">
+          <span class="section-label">体验与数据备份</span>
         </div>
-      </div>
-
-      <!-- 备份与导入 -->
-      <div class="card panel">
-        <div class="section-title">数据备份与迁移</div>
-        <div class="sub">随时导出全部金币、提醒和卡册 JSON 备份，换手机不丢失</div>
-        <div class="btn-grid">
-          <button class="btn-secondary" id="btn-export-json">复制备份 JSON</button>
-          <button class="btn-ghost" id="btn-open-import">导入 JSON 恢复</button>
+        <div class="btn-grid mt8">
+          <button type="button" class="btn-subtle" id="btn-demo-1">模拟 1 个宝箱</button>
+          <button type="button" class="btn-subtle" id="btn-demo-3">模拟 3 个宝箱</button>
+        </div>
+        <div class="btn-grid mt8">
+          <button type="button" class="btn-subtle" id="btn-export-json">复制备份 JSON</button>
+          <button type="button" class="btn-subtle" id="btn-open-import">导入 JSON 恢复</button>
         </div>
       </div>
     </section>
 
-    <!-- 底部导航栏 -->
+    <!-- 底部导航栏（自定义矢量线性图标） -->
     <nav class="tabbar">
-      <button class="tabbar-item active" data-tab="home">
-        <span class="tab-ic">🎁</span>
-        <span>待办宝箱</span>
+      <button type="button" class="tabbar-item active" data-tab="home">
+        <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/></svg>
+        <span>待办</span>
       </button>
-      <button class="tabbar-item" data-tab="cards">
-        <span class="tab-ic">🃏</span>
-        <span>抽卡卡册</span>
+      <button type="button" class="tabbar-item" data-tab="cards">
+        <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="12" height="17" rx="2"/><path d="M16 6h2a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-8"/><path d="M8 8h4M8 12h4"/></svg>
+        <span>卡册</span>
       </button>
-      <button class="tabbar-item" data-tab="treasury">
-        <span class="tab-ic">🪙</span>
-        <span>金币宝库</span>
+      <button type="button" class="tabbar-item" data-tab="treasury">
+        <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v10"/><path d="M9.5 9.5h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3h4"/></svg>
+        <span>金库</span>
       </button>
-      <button class="tabbar-item" data-tab="settings">
-        <span class="tab-ic">⚙️</span>
+      <button type="button" class="tabbar-item" data-tab="settings">
+        <svg class="tab-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.2" fill="var(--surface)"/><circle cx="15" cy="17" r="2.2" fill="var(--surface)"/></svg>
         <span>设置</span>
       </button>
     </nav>
@@ -354,9 +377,9 @@
   <!-- 滑动滚轮选时间底部弹窗 -->
   <div id="time-wheel-modal" class="sheet-mask hidden">
     <div class="wheel-sheet">
-      <div class="wheel-header bet">
+      <div class="wheel-header">
         <button type="button" id="btn-wheel-cancel" class="wheel-act muted">取消</button>
-        <strong class="wheel-title">滑动选择时刻</strong>
+        <strong class="wheel-title">选择时刻</strong>
         <button type="button" id="btn-wheel-confirm" class="wheel-act primary">确定</button>
       </div>
 
@@ -370,9 +393,9 @@
 
       <div class="wheel-stage">
         <div class="wheel-highlight"></div>
-        <div class="wheel-col" id="wheel-hour"></div>
+        <div class="wheel-col num" id="wheel-hour"></div>
         <div class="wheel-sep">:</div>
-        <div class="wheel-col" id="wheel-minute"></div>
+        <div class="wheel-col num" id="wheel-minute"></div>
       </div>
     </div>
   </div>
@@ -380,29 +403,29 @@
   <!-- 编辑待办弹窗 -->
   <div id="edit-modal" class="modal-mask hidden">
     <div class="modal-dialog">
-      <div class="section-title">✏️ 修改提醒</div>
-      <div class="sub">修改后会立即更新系统精准闹钟</div>
+      <div class="dialog-title">修改提醒</div>
+      <div class="row-desc">保存后立即同步系统精准闹钟</div>
 
       <div class="picker-row">
-        <label class="picker-box">
-          <span class="picker-label">提醒日期</span>
-          <input type="date" id="edit-date" class="native-picker" />
+        <label class="picker-cell">
+          <span class="picker-kicker">日期</span>
+          <input type="date" id="edit-date" class="native-date num" />
         </label>
-        <button type="button" id="btn-pick-edit-time" class="picker-box picker-btn">
-          <span class="picker-label">提醒时刻（滑动选）</span>
+        <button type="button" id="btn-pick-edit-time" class="picker-cell picker-trigger">
+          <span class="picker-kicker">时刻</span>
           <span class="picker-val-row">
-            <strong id="edit-time-display">08:00</strong>
-            <span class="picker-caret">▾</span>
+            <strong id="edit-time-display" class="num">08:00</strong>
+            <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
           </span>
         </button>
       </div>
 
-      <input type="text" id="edit-title" class="text-input title-input" maxlength="60" placeholder="提醒事项内容" />
-      <input type="text" id="edit-note" class="text-input note-input" maxlength="120" placeholder="补充备注（可选）" />
+      <input type="text" id="edit-title" class="field-input title-input" maxlength="60" placeholder="提醒事项内容" />
+      <input type="text" id="edit-note" class="field-input note-input" maxlength="120" placeholder="备注（可选）" />
 
-      <div class="btn-grid mt12">
-        <button id="btn-cancel-edit" class="btn-ghost">取消</button>
-        <button id="btn-save-edit" class="btn-primary">保存修改</button>
+      <div class="btn-grid mt14">
+        <button type="button" id="btn-cancel-edit" class="btn-subtle">取消</button>
+        <button type="button" id="btn-save-edit" class="btn-solid">保存修改</button>
       </div>
     </div>
   </div>
@@ -411,17 +434,19 @@
   <div id="chest-modal" class="modal-mask hidden">
     <div class="modal-dialog chest-dialog">
       <div id="chest-opening-stage">
-        <div class="shake-box">🎁</div>
-        <div class="opening-text">正在打开神秘宝箱...</div>
-        <div class="sub">好运加载中，即将揭晓 30~100 金币</div>
+        <div class="chest-emblem-lg">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/></svg>
+        </div>
+        <div class="opening-text">正在开启宝箱...</div>
+        <div class="row-desc">随机揭晓 30 ~ 100 金币</div>
       </div>
       <div id="chest-reward-stage" class="hidden">
-        <div id="chest-tier-badge" class="reward-badge">🪙 小有收获！</div>
-        <div id="chest-reward-num" class="reward-burst">+88</div>
-        <div class="reward-unit">金币已入账 🪙</div>
+        <div id="chest-tier-badge" class="reward-badge">小有收获</div>
+        <div id="chest-reward-num" class="reward-burst num">+88</div>
+        <div class="reward-unit">金币已入账</div>
         <div id="chest-reward-title" class="reward-todo"></div>
-        <div id="chest-reward-total" class="reward-total"></div>
-        <button id="btn-close-chest" class="btn-primary full-btn mt16">开心收下</button>
+        <div id="chest-reward-total" class="reward-total num"></div>
+        <button type="button" id="btn-close-chest" class="btn-gold full-btn mt16">收下金币</button>
       </div>
     </div>
   </div>
@@ -429,27 +454,27 @@
   <!-- 10 连开包弹窗 -->
   <div id="pack-modal" class="pack-modal-mask hidden">
     <div class="pack-modal-wrap">
-      <div class="pack-modal-head bet">
+      <div class="pack-modal-head">
         <div>
-          <div class="pm-title">✨ 补充包开启（10 张）</div>
-          <div class="pm-sub">已翻开 <span id="pm-revealed">0</span> / 10 张 · 点已翻卡牌看高清效果</div>
+          <div class="pm-title">补充包开启（10 张）</div>
+          <div class="pm-sub num">已翻开 <span id="pm-revealed">0</span> / 10 · 点卡面看高清效果</div>
         </div>
-        <div class="pm-coins">剩余 🪙 <span id="pm-coins">0</span></div>
+        <div class="pm-coins num">余额 <span id="pm-coins">0</span></div>
       </div>
 
       <div class="pack-scroll">
         <div id="reveal-grid" class="reveal-grid"></div>
         <div id="finale-wrap" class="finale-wrap">
-          <div class="finale-label">👑 第 10 张 · 保底 SR / UR 闪卡位</div>
+          <div class="finale-label">第 10 张 · 保底 SR / UR</div>
           <div id="finale-slot" class="finale-card"></div>
         </div>
       </div>
 
       <div class="pack-modal-footer">
-        <button id="btn-reveal-all" class="btn-primary full-btn">⚡ 一键翻开全部 10 张</button>
+        <button type="button" id="btn-reveal-all" class="btn-gold full-btn">一键翻开全部 10 张</button>
         <div id="pm-done-row" class="btn-grid hidden">
-          <button id="btn-close-pack" class="btn-ghost">收进卡册</button>
-          <button id="btn-buy-another" class="btn-primary">再来一包 (100 🪙)</button>
+          <button type="button" id="btn-close-pack" class="btn-dark-ghost">收进卡册</button>
+          <button type="button" id="btn-buy-another" class="btn-gold">再来一包 (100 金币)</button>
         </div>
       </div>
     </div>
@@ -460,9 +485,9 @@
     <div class="preview-sheet">
       <div id="preview-card-wrap" class="preview-card-wrap"></div>
       <div class="detail-panel">
-        <div class="bet">
+        <div class="detail-head">
           <div id="detail-name" class="detail-name"></div>
-          <div id="detail-own" class="detail-own"></div>
+          <div id="detail-own" class="detail-own num"></div>
         </div>
         <div id="detail-type" class="detail-type"></div>
         <div class="detail-scroll">
@@ -470,15 +495,15 @@
           <div id="detail-desc" class="detail-desc"></div>
         </div>
       </div>
-      <button id="btn-close-preview" class="btn-primary full-btn mt12">关闭</button>
+      <button type="button" id="btn-close-preview" class="btn-solid full-btn mt12">关闭</button>
     </div>
   </div>
 
   <!-- 记录 Bug 弹窗 -->
   <div id="bug-modal" class="modal-mask hidden">
     <div class="modal-dialog">
-      <div class="section-title">🐛 记录一个问题 / 建议</div>
-      <div class="sub">会自动附带时间、当前页面和系统环境信息</div>
+      <div class="dialog-title">记录问题 / 建议</div>
+      <div class="row-desc">导出时自动附带版本与系统权限信息</div>
       <div class="bug-cats" id="bug-cat-bar">
         <button type="button" class="bug-cat active" data-cat="提醒通知">提醒通知</button>
         <button type="button" class="bug-cat" data-cat="宝箱金币">宝箱金币</button>
@@ -486,10 +511,10 @@
         <button type="button" class="bug-cat" data-cat="界面体验">界面体验</button>
         <button type="button" class="bug-cat" data-cat="其他">其他</button>
       </div>
-      <textarea id="bug-textarea" class="json-textarea" placeholder="简单写下现象或想改的地方（比如：某个按钮点不动、想加某个功能...）"></textarea>
+      <textarea id="bug-textarea" class="json-textarea" placeholder="写下遇到的现象或想改进的地方..."></textarea>
       <div class="btn-grid mt12">
-        <button id="btn-cancel-bug" class="btn-ghost">取消</button>
-        <button id="btn-save-bug" class="btn-primary">保存这条记录</button>
+        <button type="button" id="btn-cancel-bug" class="btn-subtle">取消</button>
+        <button type="button" id="btn-save-bug" class="btn-solid">保存记录</button>
       </div>
     </div>
   </div>
@@ -497,12 +522,24 @@
   <!-- 导入 JSON 弹窗 -->
   <div id="import-modal" class="modal-mask hidden">
     <div class="modal-dialog">
-      <div class="section-title">导入 JSON 备份</div>
-      <div class="sub">粘贴备份 JSON 即可完整恢复</div>
+      <div class="dialog-title">导入 JSON 备份</div>
+      <div class="row-desc">粘贴完整备份 JSON 覆盖恢复本地数据</div>
       <textarea id="import-textarea" class="json-textarea" placeholder='{"version":1,"coins":...}'></textarea>
       <div class="btn-grid mt12">
-        <button id="btn-cancel-import" class="btn-ghost">取消</button>
-        <button id="btn-confirm-import" class="btn-primary">确认导入并覆盖</button>
+        <button type="button" id="btn-cancel-import" class="btn-subtle">取消</button>
+        <button type="button" id="btn-confirm-import" class="btn-solid">确认导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 统一应用内确认弹窗（替代原生 window.confirm） -->
+  <div id="confirm-modal" class="modal-mask hidden" style="z-index: 460;">
+    <div class="modal-dialog confirm-dialog">
+      <div id="confirm-title" class="dialog-title">确认操作</div>
+      <div id="confirm-desc" class="confirm-desc"></div>
+      <div class="btn-grid mt16">
+        <button type="button" id="btn-confirm-cancel" class="btn-subtle">取消</button>
+        <button type="button" id="btn-confirm-ok" class="btn-danger">确认</button>
       </div>
     </div>
   </div>

@@ -1,5 +1,5 @@
 (function () {
-  const APP_VERSION = '1.3.0';
+  const APP_VERSION = '1.4.0';
   const MIN_COINS = 30;
   const MAX_COINS = 100;
   const PACK_COST = 100;
@@ -22,24 +22,26 @@
   let selectedBugCategory = '提醒通知';
   let latestReleaseInfo = null;
   let downloadingUpdate = false;
+  let activeDownloadMode = 'full'; // 'patch' | 'full'
   let currentPackReveal = null;
   let chestOpeningLock = false;
   let toastTimer = null;
+  let pendingConfirmAction = null;
 
-  // Home & Edit time state (defaults to current time)
+  // Home & Edit time state (defaults to current local time)
   let homeSelectedTime = '';
   let homeTimeTouchedByUser = false;
   let editingReminderId = '';
   let editSelectedTime = '';
 
   // Wheel picker state
-  let wheelTargetMode = 'home'; // 'home' | 'edit'
+  let wheelTargetMode = 'home';
   let wheelHour = 8;
   let wheelMinute = 0;
   let wheelScrollTimerH = null;
   let wheelScrollTimerM = null;
 
-  // Lazy rendering dirty flags per tab (battery & CPU optimization)
+  // Lazy rendering dirty flags per tab
   const dirtyTabs = { home: true, cards: true, treasury: true, settings: true };
 
   // --- Bridge abstraction ---
@@ -107,7 +109,7 @@
 
   function vibrate(ms) {
     if (hasNative && window.AndroidBridge.vibrate) {
-      window.AndroidBridge.vibrate(ms || 25);
+      window.AndroidBridge.vibrate(ms || 20);
     }
   }
 
@@ -141,6 +143,13 @@
     return `${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
   }
 
+  function formatBytes(bytes) {
+    const n = Number(bytes) || 0;
+    if (n <= 0) return '';
+    if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))} KB`;
+    return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+  }
+
   function parseLocalMillis(dateStr, timeStr) {
     const md = String(dateStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (!md) return 0;
@@ -154,12 +163,12 @@
     const target = parseLocalMillis(dateStr, timeStr);
     if (!target) return '';
     const diff = target - Date.now();
-    if (diff <= 0) return '已到时间，即将弹出提醒';
+    if (diff <= 0) return '已到时间，即将弹出';
     const mins = Math.ceil(diff / 60000);
-    if (mins < 60) return `约 ${mins} 分钟后精准提醒`;
+    if (mins < 60) return `${mins} 分钟后响铃`;
     const hours = Math.floor(mins / 60);
-    if (hours < 24) return `约 ${hours} 小时后提醒`;
-    return `${Math.ceil(diff / 86400000)} 天后提醒`;
+    if (hours < 24) return `${hours} 小时后响铃`;
+    return `${Math.ceil(diff / 86400000)} 天后响铃`;
   }
 
   function escapeHtml(s) {
@@ -178,6 +187,22 @@
     toastTimer = setTimeout(() => el.classList.add('hidden'), 2400);
   }
 
+  // --- In-app Confirm Modal (replaces unreliable window.confirm in WebView) ---
+  function openConfirmDialog(opts) {
+    document.getElementById('confirm-title').textContent = (opts && opts.title) || '确认操作';
+    document.getElementById('confirm-desc').textContent = (opts && opts.desc) || '';
+    const okBtn = document.getElementById('btn-confirm-ok');
+    okBtn.textContent = (opts && opts.confirmText) || '确认';
+    okBtn.className = (opts && opts.destructive === false) ? 'btn-solid' : 'btn-danger';
+    pendingConfirmAction = (opts && typeof opts.onConfirm === 'function') ? opts.onConfirm : null;
+    document.getElementById('confirm-modal').classList.remove('hidden');
+  }
+
+  function closeConfirmDialog() {
+    pendingConfirmAction = null;
+    document.getElementById('confirm-modal').classList.add('hidden');
+  }
+
   function randomId(prefix) {
     return `${prefix}_${Date.now()}_${Math.floor(Math.random() * 1e7).toString(16)}`;
   }
@@ -187,10 +212,10 @@
   }
 
   function getRewardTier(coins) {
-    if (coins >= 95) return { label: '传说暴击！', emoji: '👑' };
-    if (coins >= 81) return { label: '欧气满满！', emoji: '✨' };
-    if (coins >= 55) return { label: '手气不错！', emoji: '🌟' };
-    return { label: '小有收获！', emoji: '🪙' };
+    if (coins >= 95) return '传说暴击';
+    if (coins >= 81) return '手气极佳';
+    if (coins >= 55) return '收获不错';
+    return '小有收获';
   }
 
   function rebuildCardCollection(packHistory) {
@@ -400,9 +425,7 @@
     wheelHour = m ? Math.max(0, Math.min(23, Number(m[1]))) : new Date().getHours();
     wheelMinute = m ? Math.max(0, Math.min(59, Number(m[2]))) : new Date().getMinutes();
 
-    const modal = document.getElementById('time-wheel-modal');
-    modal.classList.remove('hidden');
-
+    document.getElementById('time-wheel-modal').classList.remove('hidden');
     requestAnimationFrame(() => {
       scrollWheelTo(document.getElementById('wheel-hour'), wheelHour, false);
       scrollWheelTo(document.getElementById('wheel-minute'), wheelMinute, false);
@@ -439,18 +462,21 @@
     } else if (activeTab === 'settings' && dirtyTabs.settings) {
       renderSettingsPermissions();
       renderBugList();
+      renderVersionMeta();
       dirtyTabs.settings = false;
     }
   }
 
   function syncFilterBarUi() {
-    document.querySelectorAll('#home-filter-bar .filter-tab').forEach((b) =>
+    document.querySelectorAll('#home-filter-bar .seg-item').forEach((b) =>
       b.classList.toggle('active', b.dataset.filter === homeFilter)
     );
-    document.querySelectorAll('#album-filter-bar .filter-tab').forEach((b) =>
+    document.querySelectorAll('#album-filter-bar .seg-item').forEach((b) =>
       b.classList.toggle('active', b.dataset.rarity === albumFilter)
     );
   }
+
+  const CHEST_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7"/><path d="M2 7h20v5H2z"/><path d="M12 21V7"/><path d="M12 7H7.5a2.5 2.5 0 1 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 1 0 0-5C13 2 12 7 12 7z"/></svg>';
 
   function renderHome() {
     const reminders = state.reminders || [];
@@ -467,8 +493,7 @@
     document.getElementById('fc-active').textContent = pendingCount + pushedCount;
     document.getElementById('fc-opened').textContent = openedCount;
 
-    const goCards = document.getElementById('home-go-cards');
-    goCards.classList.toggle('hidden', state.coins < PACK_COST);
+    document.getElementById('home-go-cards').classList.toggle('hidden', state.coins < PACK_COST);
 
     let list = reminders;
     if (homeFilter === 'chest_ready') list = reminders.filter((r) => r.status === 'chest_ready');
@@ -477,36 +502,41 @@
 
     const container = document.getElementById('reminder-list');
     if (list.length === 0) {
-      container.innerHTML = `<div class="card panel empty"><div class="empty-icon">📭</div><div>当前分类暂无待办，选个日期时间记一件吧～</div></div>`;
+      container.innerHTML = `
+        <div class="surface empty-card">
+          <svg class="empty-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 1.5"/><path d="M5 3 2 6M22 6l-3-3"/></svg>
+          <div>当前分类暂无提醒</div>
+        </div>
+      `;
       return;
     }
 
-    const nagTip = config.chestNagEnabled !== false ? ' · 未开箱每 30 分钟再提醒' : '';
+    const nagTip = config.chestNagEnabled !== false ? ' · 未开箱每 30 分钟复提' : '';
     container.innerHTML = list.map((item) => {
       if (item.status === 'chest_ready') {
         return `
           <div class="chest-card" data-open-chest="${escapeHtml(item.id)}">
-            <div class="bet">
-              <span class="status-tag st-chest">🎁 通知已点开 · 变身神秘宝箱</span>
-              <strong style="font-size:12px;color:#b45309;">随机 30~100 🪙</strong>
+            <div class="card-head">
+              <span class="state-badge st-chest"><span class="state-dot"></span>待开宝箱</span>
+              <span class="num" style="font-size:12px;font-weight:700;color:#8c5a10;">+30~100 金币</span>
             </div>
             <div class="chest-body">
-              <div class="chest-art">🎁</div>
+              <div class="chest-icon-box">${CHEST_SVG}</div>
               <div style="flex:1;min-width:0;">
                 <div class="chest-title">${escapeHtml(item.title)}</div>
                 ${item.note ? `<div class="chest-note">${escapeHtml(item.note)}</div>` : ''}
-                <div class="chest-meta">原计划：${escapeHtml(item.date)} ${escapeHtml(item.time)}${nagTip}</div>
+                <div class="chest-meta num">${escapeHtml(item.date)} ${escapeHtml(item.time)}${nagTip}</div>
               </div>
             </div>
-            <div class="chest-cta">点击开启宝箱，领取随机金币 ›</div>
+            <div class="chest-cta">开启宝箱领取金币</div>
           </div>
         `;
       }
 
       const tagClass = item.status === 'pending' ? 'st-pending' : (item.status === 'pushed' ? 'st-pushed' : 'st-opened');
       const tagText = item.status === 'pending'
-        ? '⏳ 等待到点提醒'
-        : (item.status === 'pushed' ? '🔔 通知已弹出' : `✅ 已开箱 +${item.rewardCoins || 0} 🪙`);
+        ? '等待响铃'
+        : (item.status === 'pushed' ? '已弹出提醒' : `已开箱 +${item.rewardCoins || 0} 金币`);
       const extraMeta = item.status === 'pending'
         ? scheduleHint(item.date, item.time)
         : (item.status === 'pushed' ? `响铃于 ${formatReadable(item.pushedAt)}${nagTip}` : `开箱于 ${formatReadable(item.chestOpenedAt)}`);
@@ -514,23 +544,27 @@
       const canEdit = item.status === 'pending' || item.status === 'pushed';
       const pushedBlock = item.status === 'pushed' ? `
         <div class="pushed-box">
-          <div>点击状态栏通知会自动变宝箱；若已划掉通知，也可点下方直接变宝箱：</div>
-          <button class="btn-primary full-btn mt8" style="height:36px;font-size:12px;" data-unlock-manual="${escapeHtml(item.id)}">🎁 我已查看通知 › 立即变宝箱</button>
+          <div>点击状态栏通知会自动变宝箱；若已划掉通知，可直接手动解锁：</div>
+          <button type="button" class="btn-unlock-inline" data-unlock-manual="${escapeHtml(item.id)}">已查看通知，变为宝箱</button>
         </div>
       ` : '';
 
       return `
-        <div class="card todo-card">
-          <div class="bet">
-            <span class="status-tag ${tagClass}">${tagText}</span>
+        <div class="surface todo-card">
+          <div class="card-head">
+            <span class="state-badge ${tagClass}"><span class="state-dot"></span>${tagText}</span>
             <div class="card-actions">
-              ${canEdit ? `<button class="edit-btn" data-edit-id="${escapeHtml(item.id)}">修改</button>` : ''}
-              <button class="del-btn" data-del-id="${escapeHtml(item.id)}">删除</button>
+              ${canEdit ? `<button type="button" class="act-edit" data-edit-id="${escapeHtml(item.id)}">修改</button>` : ''}
+              <button type="button" class="act-del" data-del-id="${escapeHtml(item.id)}">删除</button>
             </div>
           </div>
           <div class="todo-title">${escapeHtml(item.title)}</div>
           ${item.note ? `<div class="todo-note">${escapeHtml(item.note)}</div>` : ''}
-          <div class="todo-meta">📅 ${escapeHtml(item.date)} ${escapeHtml(item.time)} · ${escapeHtml(extraMeta)}</div>
+          <div class="todo-meta num">
+            <span class="todo-time-chip">${escapeHtml(item.date)} ${escapeHtml(item.time)}</span>
+            <span>·</span>
+            <span>${escapeHtml(extraMeta)}</span>
+          </div>
           ${pushedBlock}
         </div>
       `;
@@ -546,10 +580,10 @@
     const buyBtn = document.getElementById('btn-buy-pack');
     if (state.coins >= PACK_COST) {
       buyBtn.className = 'buy-btn ready';
-      buyBtn.textContent = '✨ 消耗 100 金币购买 1 包（10 张）';
+      buyBtn.textContent = '100 金币开启 10 连补充包';
     } else {
       buyBtn.className = 'buy-btn locked';
-      buyBtn.textContent = `金币不足，还差 ${PACK_COST - state.coins} 🪙（去开待办宝箱赚金币）`;
+      buyBtn.textContent = `金币不足，还差 ${PACK_COST - state.coins} 金币`;
     }
 
     const col = state.cardCollection || {};
@@ -593,7 +627,7 @@
       moreBtn.classList.add('hidden');
       empty.classList.remove('hidden');
       document.getElementById('album-empty-text').textContent =
-        allOwned.length === 0 ? '还没有抽到卡牌，攒够 100 金币来开第一包吧！' : '没有符合筛选条件的已收集卡牌';
+        allOwned.length === 0 ? '还没有抽到卡牌，攒够 100 金币来开第一包' : '没有符合筛选条件的卡牌';
       return;
     }
 
@@ -602,14 +636,14 @@
     grid.innerHTML = visibleSlice.map((card) => `
       <div class="album-item" data-preview-id="${card.id}">
         <div class="ygo-card face-${card.rarity}">
-          ${renderYgoCardInnerHtml(card, 'sm', '', `<div class="count-tag">×${card.count}</div>`)}
+          ${renderYgoCardInnerHtml(card, 'sm', '', `<div class="count-tag num">×${card.count}</div>`)}
         </div>
         <div class="card-caption">${escapeHtml(card.name)}</div>
       </div>
     `).join('');
 
     if (filtered.length > albumLimit) {
-      moreBtn.textContent = `加载更多（已显示 ${visibleSlice.length} / ${filtered.length} 张）`;
+      moreBtn.textContent = `加载更多（${visibleSlice.length} / ${filtered.length}）`;
       moreBtn.classList.remove('hidden');
     } else {
       moreBtn.classList.add('hidden');
@@ -622,15 +656,14 @@
     document.getElementById('vault-chests').textContent = state.totalChestsOpened;
     document.getElementById('vault-packs').textContent = state.totalPacksOpened;
     document.getElementById('btn-vault-cards').textContent =
-      state.coins >= PACK_COST ? '✨ 立即去抽 1 包卡（100 金币 / 10 张）›' : '查看抽卡卡册（满 100 🪙 可抽 1 包）›';
+      state.coins >= PACK_COST ? '立即去抽 10 连卡包 ›' : '查看抽卡卡册 ›';
 
     const earn = (state.coinHistory || []).map((h) => {
       const amt = Number(h.coins) || 0;
-      const tier = getRewardTier(amt);
       return {
         kind: 'earn',
-        title: `宝箱：${h.title || '待办提醒'}`,
-        sub: `${formatReadable(h.openedAt)} · ${tier.emoji} ${tier.label}`,
+        title: `开箱：${h.title || '待办提醒'}`,
+        sub: `${formatReadable(h.openedAt)} · ${getRewardTier(amt)}`,
         amount: amt,
         rawTime: h.openedAt || '',
       };
@@ -642,8 +675,8 @@
       const sr = cards.filter((c) => c.rarity === 'SR').length;
       return {
         kind: 'spend',
-        title: `购买游戏王卡包（${cards.length || 10} 张）`,
-        sub: `${formatReadable(p.openedAt)} · 抽中 UR ×${ur} · SR ×${sr}`,
+        title: `购买决斗补充包（${cards.length || 10} 张）`,
+        sub: `${formatReadable(p.openedAt)} · UR ×${ur} · SR ×${sr}`,
         amount: Number(p.cost) || PACK_COST,
         rawTime: p.openedAt || '',
       };
@@ -652,19 +685,33 @@
     const ledger = [...earn, ...spend].sort((a, b) => String(b.rawTime).localeCompare(String(a.rawTime)));
     const container = document.getElementById('ledger-list');
     if (ledger.length === 0) {
-      container.innerHTML = '<div class="empty">还没有金币收支记录，开启一个待办宝箱吧！</div>';
+      container.innerHTML = '<div class="empty-card" style="padding:24px 0;">暂无金币收支记录</div>';
       return;
     }
 
     container.innerHTML = ledger.map((item) => `
-      <div class="ledger-row bet">
+      <div class="ledger-row">
         <div style="flex:1;min-width:0;">
           <div class="ledger-title">${escapeHtml(item.title)}</div>
-          <div class="ledger-sub">${escapeHtml(item.sub)}</div>
+          <div class="ledger-sub num">${escapeHtml(item.sub)}</div>
         </div>
-        <div class="ledger-amt ${item.kind === 'spend' ? 'spend' : ''}">${item.kind === 'spend' ? '-' : '+'}${item.amount} 🪙</div>
+        <div class="ledger-amt num ${item.kind === 'spend' ? 'spend' : ''}">${item.kind === 'spend' ? '-' : '+'}${item.amount}</div>
       </div>
     `).join('');
+  }
+
+  function renderVersionMeta() {
+    if (!hasNative || !window.AndroidBridge.getAppVersionInfo) {
+      document.getElementById('app-ver-pill').textContent = `v${APP_VERSION}`;
+      return;
+    }
+    try {
+      const vi = JSON.parse(window.AndroidBridge.getAppVersionInfo());
+      const patchSuffix = vi.hasActivePatch ? ' · 补丁' : '';
+      document.getElementById('app-ver-pill').textContent = `v${vi.versionName}${patchSuffix}`;
+      document.getElementById('active-patch-pill').classList.toggle('hidden', !vi.hasActivePatch);
+      document.getElementById('btn-revert-patch').classList.toggle('hidden', !vi.hasActivePatch);
+    } catch (_) {}
   }
 
   function renderSettingsPermissions() {
@@ -676,9 +723,9 @@
     }
     try {
       const perm = JSON.parse(window.AndroidBridge.getPermissionStatus());
-      document.getElementById('perm-notif-status').textContent = perm.notificationsEnabled ? '✅ 已开启' : '⚠️ 未开启（点击右侧开启）';
-      document.getElementById('perm-battery-status').textContent = perm.ignoringBatteryOptimizations ? '✅ 已加入电池白名单' : '⚠️ 建议设为无限制防杀后台';
-      document.getElementById('perm-alarm-status').textContent = perm.exactAlarmAllowed !== false ? '✅ 已允许精准闹钟' : '⚠️ 未开启（必须开启才能准点响）';
+      document.getElementById('perm-notif-status').textContent = perm.notificationsEnabled ? '已开启' : '未开启，点击右侧授权';
+      document.getElementById('perm-battery-status').textContent = perm.ignoringBatteryOptimizations ? '已加入白名单' : '建议设为无限制防杀后台';
+      document.getElementById('perm-alarm-status').textContent = perm.exactAlarmAllowed !== false ? '已允许精准闹钟' : '未开启，可能导致延迟';
       const banner = document.getElementById('perm-banner');
       banner.classList.toggle('hidden', perm.notificationsEnabled && perm.ignoringBatteryOptimizations && perm.exactAlarmAllowed !== false);
     } catch (_) {}
@@ -691,10 +738,9 @@
           parts.push('空闲 0 唤醒、0 后台耗电');
         } else {
           if (ps.nextPrimaryMs > 0) parts.push(`下次待办 ${formatMillisHM(ps.nextPrimaryMs)}`);
-          if (ps.nextNagMs > 0) parts.push(`下次宝箱复提醒 ${formatMillisHM(ps.nextNagMs)}`);
+          if (ps.nextNagMs > 0) parts.push(`下次宝箱复提 ${formatMillisHM(ps.nextNagMs)}`);
         }
-        document.getElementById('power-stats-text').textContent =
-          parts.join(' · ') + '（后台自动冻结 WebView 定时器与动画）';
+        document.getElementById('power-stats-text').textContent = parts.join(' · ');
       } catch (_) {}
     }
   }
@@ -706,7 +752,7 @@
 
     const listEl = document.getElementById('bug-list');
     if (bugs.length === 0) {
-      listEl.innerHTML = '<div class="sub" style="text-align:center;padding:12px 0;">暂无问题记录，碰到 Bug 随时点上方按钮记下来</div>';
+      listEl.innerHTML = '<div class="row-desc" style="text-align:center;padding:12px 0;">暂无记录</div>';
       return;
     }
 
@@ -715,9 +761,9 @@
         <div class="bug-item-head">
           <div>
             <span class="bug-cat-tag">${escapeHtml(b.category || '其他')}</span>
-            <span class="bug-time" style="margin-left:6px;">${escapeHtml(formatReadable(b.createdAt))}</span>
+            <span class="bug-time num" style="margin-left:6px;">${escapeHtml(formatReadable(b.createdAt))}</span>
           </div>
-          <button class="del-btn" data-del-bug="${escapeHtml(b.id)}">删除</button>
+          <button type="button" class="act-del" data-del-bug="${escapeHtml(b.id)}">删除</button>
         </div>
         <div class="bug-body">${escapeHtml(b.content)}</div>
       </div>
@@ -726,7 +772,14 @@
 
   function buildAllBugsReportText() {
     const bugs = state.bugReports || [];
-    let envLine = `App v${APP_VERSION} | 卡池 ${catalog.length} 张`;
+    let verStr = `v${APP_VERSION}`;
+    if (hasNative && window.AndroidBridge.getAppVersionInfo) {
+      try {
+        const vi = JSON.parse(window.AndroidBridge.getAppVersionInfo());
+        verStr = `v${vi.versionName}${vi.hasActivePatch ? '(patch)' : ''}`;
+      } catch (_) {}
+    }
+    let envLine = `App ${verStr} | 卡池 ${catalog.length} 张`;
     if (hasNative) {
       try {
         const perm = JSON.parse(window.AndroidBridge.getPermissionStatus());
@@ -769,7 +822,7 @@
     if (!title) { showToast('请先写下要提醒的事情'); return; }
     if (!date) { showToast('请选择提醒日期'); return; }
 
-    const item = {
+    state.reminders.unshift({
       id: randomId('rem'),
       title,
       note,
@@ -783,8 +836,7 @@
       rewardCoins: null,
       lastNotifiedAtMs: 0,
       nagCount: 0,
-    };
-    state.reminders.unshift(item);
+    });
     state.updatedAt = nowIso();
     bridgeSaveState(state, true);
 
@@ -794,8 +846,8 @@
     applyHomeDefaultCurrentTime(true);
 
     renderActiveTab();
-    vibrate(25);
-    showToast(`已设置 ${date} ${time} 精准提醒`);
+    vibrate(20);
+    showToast(`已设置 ${date} ${time} 提醒`);
   }
 
   function openEditModal(reminderId) {
@@ -828,7 +880,6 @@
     target.date = date;
     target.time = time;
 
-    // If rescheduled to a future time, reset back to pending so it fires at the new time cleanly
     const newMs = parseLocalMillis(date, time);
     if (target.status === 'pushed' && newMs > Date.now() + 1000) {
       target.status = 'pending';
@@ -845,8 +896,8 @@
     document.getElementById('edit-modal').classList.add('hidden');
     editingReminderId = '';
     renderActiveTab();
-    vibrate(25);
-    showToast(`已更新提醒为 ${date} ${time}`);
+    vibrate(20);
+    showToast(`已更新为 ${date} ${time}`);
   }
 
   function openChest(reminderId) {
@@ -855,7 +906,7 @@
     if (!target || target.status !== 'chest_ready') return;
 
     chestOpeningLock = true;
-    vibrate(45);
+    vibrate(40);
 
     const modal = document.getElementById('chest-modal');
     const stage1 = document.getElementById('chest-opening-stage');
@@ -866,7 +917,6 @@
 
     setTimeout(() => {
       const reward = rollChestCoins();
-      const tier = getRewardTier(reward);
       const now = nowIso();
       target.status = 'opened';
       target.rewardCoins = reward;
@@ -887,16 +937,16 @@
       bridgeSaveState(state, true);
       renderActiveTab();
 
-      document.getElementById('chest-tier-badge').textContent = `${tier.emoji} ${tier.label}`;
+      document.getElementById('chest-tier-badge').textContent = getRewardTier(reward);
       document.getElementById('chest-reward-num').textContent = `+${reward}`;
-      document.getElementById('chest-reward-title').textContent = `来自待办：${target.title}`;
-      document.getElementById('chest-reward-total').textContent = `当前可用金币：${state.coins} 🪙`;
+      document.getElementById('chest-reward-title').textContent = target.title;
+      document.getElementById('chest-reward-total').textContent = `当前可用余额 ${state.coins} 金币`;
 
       stage1.classList.add('hidden');
       stage2.classList.remove('hidden');
-      vibrate(reward >= 80 ? 80 : 35);
+      vibrate(reward >= 80 ? 70 : 30);
       chestOpeningLock = false;
-    }, 520);
+    }, 480);
   }
 
   function drawTenCards() {
@@ -929,7 +979,7 @@
 
   function buyPack() {
     if (state.coins < PACK_COST) {
-      showToast(`还差 ${PACK_COST - state.coins} 金币，去开宝箱赚金币吧`);
+      showToast(`还差 ${PACK_COST - state.coins} 金币`);
       return;
     }
     if (catalog.length === 0) {
@@ -955,11 +1005,10 @@
       cards: annotated.map((c) => ({ id: c.id, rarity: c.rarity, type: c.type })),
     });
     state.updatedAt = now;
-    // Card purchases don't affect alarms -> saveStateQuiet saves battery
     bridgeSaveState(state, false);
     renderActiveTab();
 
-    vibrate(45);
+    vibrate(40);
     currentPackReveal = annotated;
     renderPackModal();
     document.getElementById('pack-modal').classList.remove('hidden');
@@ -974,8 +1023,8 @@
     const renderSlot = (card, idx, sizeClass) => {
       if (!card.revealed) {
         const label = idx === 9
-          ? '点击揭晓压轴闪卡'
-          : (card.rarity === 'UR' ? '✦ 虹光 ✦' : (card.rarity === 'SR' ? '★ 金光 ★' : '点击翻开'));
+          ? '揭晓压轴卡'
+          : (card.rarity === 'UR' ? 'UR 闪卡' : (card.rarity === 'SR' ? 'SR 闪卡' : '点击翻开'));
         return `
           <div class="card-back back-${card.rarity}" data-reveal-slot="${idx}">
             <div class="back-oval"></div>
@@ -1038,7 +1087,7 @@
       state.reminders.unshift({
         id: randomId('demo'),
         title: samples[i % samples.length],
-        note: '点开随机获得 30~100 金币，攒够 100 金币去抽 10 张游戏王实卡！',
+        note: '点开随机获得 30~100 金币',
         date: today,
         time: currentHM(0),
         status: 'chest_ready',
@@ -1053,14 +1102,14 @@
     }
     bridgeSaveState(state, true);
     switchTab('home');
-    showToast(`🎁 已生成 ${count} 个待开宝箱！`);
+    showToast(`已生成 ${count} 个待开宝箱`);
   }
 
   function triggerThreeSecNotificationTest() {
     const future = new Date(Date.now() + 3000);
     const id = randomId('testnotif');
-    const title = '3 秒实测提醒：点开本通知变宝箱';
-    const note = '点击通知进入 App 后，这条待办将自动变身发光宝箱！';
+    const title = '3 秒实测提醒：点开变宝箱';
+    const note = '点击系统通知进入 App 后，该待办会自动变为宝箱';
     state.reminders.unshift({
       id,
       title,
@@ -1079,7 +1128,7 @@
     bridgeSaveState(state, false);
     if (hasNative) {
       window.AndroidBridge.scheduleQuickTest(id, title, note, 3);
-      showToast('3 秒后将弹出真实系统通知，请点开通知测试！');
+      showToast('3 秒后将弹出系统通知');
     } else {
       showToast('仅在安卓真机上弹出系统通知');
     }
@@ -1096,6 +1145,37 @@
     }
   }
 
+  function startUpdateDownload(mode) {
+    if (!latestReleaseInfo || downloadingUpdate || !hasNative) return;
+    downloadingUpdate = true;
+    activeDownloadMode = mode;
+
+    const installBtn = document.getElementById('btn-install-update');
+    const fullFallbackBtn = document.getElementById('btn-install-full-fallback');
+    installBtn.disabled = true;
+    fullFallbackBtn.disabled = true;
+
+    const progWrap = document.getElementById('update-progress-wrap');
+    const progBar = document.getElementById('update-progress-bar');
+    const progTxt = document.getElementById('update-progress-text');
+    progWrap.classList.remove('hidden');
+    progBar.style.width = '4%';
+
+    if (mode === 'patch' && latestReleaseInfo.patchUrl && window.AndroidBridge.downloadAndApplyPatch) {
+      installBtn.textContent = '正在应用热补丁...';
+      progTxt.textContent = '下载轻量补丁中...';
+      window.AndroidBridge.downloadAndApplyPatch(
+        latestReleaseInfo.patchUrl,
+        latestReleaseInfo.remoteVersionName || latestReleaseInfo.tagName || '',
+        Number(latestReleaseInfo.remoteVersionCode) || 0
+      );
+    } else {
+      installBtn.textContent = '正在下载完整安装包...';
+      progTxt.textContent = '连接 GitHub 下载安装包...';
+      window.AndroidBridge.downloadAndInstallUpdate(latestReleaseInfo.apkBrowserUrl || '');
+    }
+  }
+
   // --- Native callbacks ---
   window.onNativeStateRefresh = function (unlockedId) {
     state = bridgeGetState();
@@ -1109,7 +1189,7 @@
       }
       renderHome();
       dirtyTabs.home = false;
-      showToast('🎁 已收到通知，该待办已变身神秘宝箱！');
+      showToast('通知已点开，该待办已变身宝箱');
     } else {
       renderActiveTab();
     }
@@ -1118,7 +1198,7 @@
   window.onUpdateCheckResult = function (res) {
     const btn = document.getElementById('btn-check-update');
     btn.disabled = false;
-    btn.textContent = '🔄 检查最新版本';
+    btn.textContent = '检查更新';
 
     if (!res || !res.ok) {
       showToast((res && res.error) || '检查更新失败');
@@ -1128,21 +1208,44 @@
     latestReleaseInfo = res;
     const box = document.getElementById('update-result-box');
     const titleEl = document.getElementById('update-title');
+    const modeTagEl = document.getElementById('update-mode-tag');
     const sizeEl = document.getElementById('update-size');
     const notesEl = document.getElementById('update-notes');
     const installBtn = document.getElementById('btn-install-update');
-    const sizeMB = res.apkSize > 0 ? `${(res.apkSize / (1024 * 1024)).toFixed(1)} MB` : '';
+    const fullFallbackBtn = document.getElementById('btn-install-full-fallback');
+    document.getElementById('update-progress-wrap').classList.add('hidden');
 
+    const usePatch = res.recommendedMode === 'patch' && Boolean(res.patchUrl);
     titleEl.textContent = res.hasUpdate
-      ? `🎉 发现新版本 ${res.tagName}`
-      : `✅ 已是最新版本 (${res.tagName})`;
-    sizeEl.textContent = sizeMB;
+      ? `发现新版本 ${res.tagName}`
+      : `已是最新版本 ${res.tagName}`;
+
+    if (usePatch) {
+      modeTagEl.textContent = '轻量热补丁';
+      modeTagEl.className = 'update-mode-tag';
+      sizeEl.textContent = formatBytes(res.patchSize) || '约 25 KB';
+      installBtn.textContent = res.hasUpdate
+        ? `应用热补丁 ${res.tagName}（无需重装）`
+        : `重新应用热补丁 ${res.tagName}`;
+      const hasFullFallback = Boolean(res.apkBrowserUrl);
+      fullFallbackBtn.classList.toggle('hidden', !hasFullFallback);
+      if (hasFullFallback) {
+        const fullSz = formatBytes(res.apkSize);
+        fullFallbackBtn.textContent = fullSz ? `改用完整安装包覆盖（${fullSz}）` : '改用完整安装包覆盖安装';
+      }
+    } else {
+      modeTagEl.textContent = '完整安装包';
+      modeTagEl.className = 'update-mode-tag full';
+      sizeEl.textContent = formatBytes(res.apkSize);
+      installBtn.textContent = res.hasUpdate
+        ? `下载并覆盖安装 ${res.tagName}`
+        : `重新下载安装包 ${res.tagName}`;
+      fullFallbackBtn.classList.add('hidden');
+    }
+
     notesEl.textContent = res.notes || '无更新说明';
-    installBtn.textContent = res.hasUpdate
-      ? `⬇️ 下载并覆盖安装 ${res.tagName}`
-      : `🔄 重新下载并覆盖安装 ${res.tagName}`;
     box.classList.remove('hidden');
-    showToast(res.hasUpdate ? `发现新版本 ${res.tagName}！` : '当前已是最新版本');
+    showToast(res.hasUpdate ? `发现新版本 ${res.tagName}` : '当前已是最新版本');
   };
 
   window.onUpdateDownloadProgress = function (pct, downloadedBytes, totalBytes) {
@@ -1150,34 +1253,56 @@
     const bar = document.getElementById('update-progress-bar');
     const txt = document.getElementById('update-progress-text');
     wrap.classList.remove('hidden');
-    const dlMB = (downloadedBytes / (1024 * 1024)).toFixed(1);
+
+    const dlText = formatBytes(downloadedBytes) || '0 KB';
     if (totalBytes > 0 && pct >= 0) {
-      const totMB = (totalBytes / (1024 * 1024)).toFixed(1);
+      const totText = formatBytes(totalBytes);
       bar.style.width = `${Math.min(100, pct)}%`;
-      txt.textContent = `正在下载更新包：${pct}%（${dlMB} / ${totMB} MB）`;
+      txt.textContent = `正在下载：${pct}%（${dlText} / ${totText}）`;
     } else {
       bar.style.width = '50%';
-      txt.textContent = `正在下载更新包：${dlMB} MB...`;
+      txt.textContent = `正在下载：${dlText}...`;
     }
   };
 
   window.onUpdateDownloadDone = function (ok, msg) {
     downloadingUpdate = false;
     const installBtn = document.getElementById('btn-install-update');
+    const fullFallbackBtn = document.getElementById('btn-install-full-fallback');
     installBtn.disabled = false;
+    fullFallbackBtn.disabled = false;
+
+    if (ok && msg === 'PATCH_APPLIED') {
+      installBtn.textContent = '补丁已应用，正在刷新...';
+      showToast('热补丁安装成功，正在刷新界面');
+      setTimeout(() => {
+        if (hasNative && window.AndroidBridge.reloadAppWebView) {
+          window.AndroidBridge.reloadAppWebView();
+        } else {
+          location.reload();
+        }
+      }, 450);
+      return;
+    }
+
     if (ok) {
-      installBtn.textContent = '✅ 下载完成，请在系统弹窗点「更新」';
-      showToast('下载完成，正在调起系统覆盖安装...');
+      installBtn.textContent = '下载完成，请在系统弹窗确认更新';
+      showToast('下载完成，正在调起系统安装器');
     } else if (msg === 'NEED_INSTALL_PERMISSION') {
-      installBtn.textContent = '⬇️ 授权后点此继续下载安装';
-      showToast('请先在系统页允许「安装未知应用」，返回后再点一次！');
+      installBtn.textContent = '授权后点此继续下载安装';
+      showToast('请先允许「安装未知应用」，返回后再点一次');
     } else {
-      installBtn.textContent = '⬇️ 重试下载并覆盖安装';
-      showToast(msg || '下载失败');
+      installBtn.textContent = activeDownloadMode === 'patch' ? '重试热补丁更新' : '重试下载安装包';
+      showToast(msg || '更新失败');
     }
   };
 
   window.handleAndroidBack = function () {
+    const confirmEl = document.getElementById('confirm-modal');
+    if (confirmEl && !confirmEl.classList.contains('hidden')) {
+      closeConfirmDialog();
+      return true;
+    }
     const modals = ['time-wheel-modal', 'preview-modal', 'edit-modal', 'bug-modal', 'import-modal', 'pack-modal', 'chest-modal'];
     for (const id of modals) {
       const el = document.getElementById(id);
@@ -1198,6 +1323,17 @@
   function bindEvents() {
     document.addEventListener('visibilitychange', () => {
       document.body.classList.toggle('app-paused', document.hidden);
+    });
+
+    // Confirm modal actions
+    document.getElementById('btn-confirm-cancel').addEventListener('click', closeConfirmDialog);
+    document.getElementById('confirm-modal').addEventListener('click', (e) => {
+      if (e.target.id === 'confirm-modal') closeConfirmDialog();
+    });
+    document.getElementById('btn-confirm-ok').addEventListener('click', () => {
+      const fn = pendingConfirmAction;
+      closeConfirmDialog();
+      if (fn) fn();
     });
 
     document.querySelectorAll('.tabbar-item').forEach((btn) => {
@@ -1249,17 +1385,17 @@
         const ymd = `${future.getFullYear()}-${pad2(future.getMonth() + 1)}-${pad2(future.getDate())}`;
         document.getElementById('input-date').value = ymd;
       }
-      vibrate(12);
+      vibrate(10);
     });
 
-    // Edit modal actions
+    // Edit modal
     document.getElementById('btn-cancel-edit').addEventListener('click', () => {
       document.getElementById('edit-modal').classList.add('hidden');
     });
     document.getElementById('btn-save-edit').addEventListener('click', saveEditedReminder);
 
     document.getElementById('home-filter-bar').addEventListener('click', (e) => {
-      const btn = e.target.closest('.filter-tab');
+      const btn = e.target.closest('.seg-item');
       if (!btn) return;
       homeFilter = btn.dataset.filter;
       bridgeSaveConfig({ lastHomeFilter: homeFilter }, false);
@@ -1288,22 +1424,29 @@
           if (!target.lastNotifiedAtMs) target.lastNotifiedAtMs = Date.now();
           bridgeSaveState(state, true);
           renderActiveTab();
-          showToast('🎁 已变身宝箱，点击开启！');
+          showToast('已变身宝箱，点击开启');
         }
         return;
       }
       const delEl = e.target.closest('[data-del-id]');
       if (delEl) {
         const id = delEl.dataset.delId;
-        if (confirm('确认删除这条待办吗？（已获得的金币不会减少）')) {
-          if (hasNative && window.AndroidBridge.dismissNotification) {
-            window.AndroidBridge.dismissNotification(id);
-          }
-          state.reminders = state.reminders.filter((r) => r.id !== id);
-          if (!state.deletedIds.includes(id)) state.deletedIds.push(id);
-          bridgeSaveState(state, true);
-          renderActiveTab();
-        }
+        openConfirmDialog({
+          title: '删除这条提醒？',
+          desc: '删除后不会影响已获得的金币和卡册收藏。',
+          confirmText: '确认删除',
+          destructive: true,
+          onConfirm: () => {
+            if (hasNative && window.AndroidBridge.dismissNotification) {
+              window.AndroidBridge.dismissNotification(id);
+            }
+            state.reminders = state.reminders.filter((r) => r.id !== id);
+            if (!state.deletedIds.includes(id)) state.deletedIds.push(id);
+            bridgeSaveState(state, true);
+            renderActiveTab();
+            showToast('已删除提醒');
+          },
+        });
       }
     });
 
@@ -1321,7 +1464,7 @@
     document.getElementById('btn-reveal-all').addEventListener('click', () => {
       if (!currentPackReveal) return;
       currentPackReveal.forEach((c) => { c.revealed = true; });
-      vibrate(45);
+      vibrate(40);
       renderPackModal();
     });
 
@@ -1335,13 +1478,13 @@
         openPreview(card.id);
       } else {
         card.revealed = true;
-        vibrate(card.rarity === 'UR' ? 75 : 25);
+        vibrate(card.rarity === 'UR' ? 70 : 22);
         renderPackModal();
       }
     });
 
     document.getElementById('album-filter-bar').addEventListener('click', (e) => {
-      const btn = e.target.closest('.filter-tab');
+      const btn = e.target.closest('.seg-item');
       if (!btn) return;
       albumFilter = btn.dataset.rarity;
       albumLimit = ALBUM_PAGE_SIZE;
@@ -1394,13 +1537,13 @@
       bridgeSaveConfig({ chestNagEnabled: Boolean(e.target.checked) }, true);
       markAllTabsDirty();
       renderSettingsPermissions();
-      showToast(e.target.checked ? '已开启：未开宝箱每 30 分钟重复提醒' : '已关闭重复提醒');
+      showToast(e.target.checked ? '已开启每 30 分钟复提醒' : '已关闭重复提醒');
     });
 
     document.getElementById('cfg-nag-quiet').addEventListener('change', (e) => {
       bridgeSaveConfig({ chestNagQuietNight: Boolean(e.target.checked) }, true);
       renderSettingsPermissions();
-      showToast(e.target.checked ? '已开启夜间 23:00~07:30 免打扰' : '已关闭夜间免打扰');
+      showToast(e.target.checked ? '已开启夜间免打扰' : '已关闭夜间免打扰');
     });
 
     // Bug Tracker events
@@ -1424,7 +1567,7 @@
 
     document.getElementById('btn-save-bug').addEventListener('click', () => {
       const content = document.getElementById('bug-textarea').value.trim();
-      if (!content) { showToast('请先写下遇到的问题或建议'); return; }
+      if (!content) { showToast('请先写下问题或建议'); return; }
       state.bugReports.unshift({
         id: randomId('bug'),
         category: selectedBugCategory,
@@ -1435,16 +1578,16 @@
       bridgeSaveState(state, false);
       document.getElementById('bug-modal').classList.add('hidden');
       renderBugList();
-      vibrate(25);
-      showToast('已记录到 Bug 记录本');
+      vibrate(20);
+      showToast('已保存到问题记录本');
     });
 
     document.getElementById('btn-copy-all-bugs').addEventListener('click', () => {
       if (!state.bugReports || state.bugReports.length === 0) {
-        showToast('目前还没有记录任何 Bug');
+        showToast('暂无可复制的问题记录');
         return;
       }
-      copyText(buildAllBugsReportText(), `已复制全部 ${state.bugReports.length} 条 Bug 记录，可直接粘贴发送！`);
+      copyText(buildAllBugsReportText(), `已复制全部 ${state.bugReports.length} 条记录`);
     });
 
     document.getElementById('bug-list').addEventListener('click', (e) => {
@@ -1457,22 +1600,31 @@
       showToast('已删除该条记录');
     });
 
+    // Fixed: uses in-app confirm dialog instead of blocked window.confirm
     document.getElementById('btn-clear-bugs').addEventListener('click', () => {
-      if (confirm('确认清空全部已记录的 Bug 吗？')) {
-        state.bugReports = [];
-        bridgeSaveState(state, false);
-        renderBugList();
-        showToast('已清空 Bug 记录');
-      }
+      const count = (state.bugReports || []).length;
+      if (count === 0) return;
+      openConfirmDialog({
+        title: `清空全部 ${count} 条记录？`,
+        desc: '清空后无法恢复，建议先点「复制全部」备份。',
+        confirmText: '确认清空',
+        destructive: true,
+        onConfirm: () => {
+          state.bugReports = [];
+          bridgeSaveState(state, false);
+          renderBugList();
+          showToast('已清空全部问题记录');
+        },
+      });
     });
 
-    // OTA Update events
+    // OTA Update events (Patch + Full APK)
     document.getElementById('btn-save-update-cfg').addEventListener('click', () => {
       bridgeSaveConfig({
         updateOwner: document.getElementById('cfg-update-owner').value.trim() || 'kearcer',
         updateRepo: document.getElementById('cfg-update-repo').value.trim() || 'auto_minder',
       }, false);
-      showToast('更新源配置已保存');
+      showToast('更新源已保存');
     });
 
     document.getElementById('btn-check-update').addEventListener('click', () => {
@@ -1480,31 +1632,44 @@
       const repo = document.getElementById('cfg-update-repo').value.trim() || 'auto_minder';
       bridgeSaveConfig({ updateOwner: owner, updateRepo: repo }, false);
       if (!hasNative) {
-        showToast('仅在安卓真机上支持在线覆盖升级');
+        showToast('仅在安卓真机上支持在线更新');
         return;
       }
       const btn = document.getElementById('btn-check-update');
       btn.disabled = true;
-      btn.textContent = '正在检查 GitHub Releases...';
+      btn.textContent = '正在检查...';
       window.AndroidBridge.checkForUpdate(owner, repo);
     });
 
     document.getElementById('btn-install-update').addEventListener('click', () => {
-      if (!latestReleaseInfo || downloadingUpdate) return;
-      if (!hasNative) return;
-      downloadingUpdate = true;
-      const installBtn = document.getElementById('btn-install-update');
-      installBtn.disabled = true;
-      installBtn.textContent = '正在下载安装包...';
-      document.getElementById('update-progress-wrap').classList.remove('hidden');
-      document.getElementById('update-progress-bar').style.width = '2%';
-      document.getElementById('update-progress-text').textContent = '连接 GitHub 下载中...';
-      window.AndroidBridge.downloadAndInstallUpdate(latestReleaseInfo.apkBrowserUrl || '');
+      if (!latestReleaseInfo) return;
+      const mode = (latestReleaseInfo.recommendedMode === 'patch' && latestReleaseInfo.patchUrl)
+        ? 'patch'
+        : 'full';
+      startUpdateDownload(mode);
+    });
+
+    document.getElementById('btn-install-full-fallback').addEventListener('click', () => {
+      startUpdateDownload('full');
+    });
+
+    document.getElementById('btn-revert-patch').addEventListener('click', () => {
+      openConfirmDialog({
+        title: '回退到安装包内置版本？',
+        desc: '将移除已下载的热补丁并刷新界面，你的提醒、金币和卡册数据不会受影响。',
+        confirmText: '确认回退',
+        destructive: false,
+        onConfirm: () => {
+          if (hasNative && window.AndroidBridge.clearWebPatch) {
+            window.AndroidBridge.clearWebPatch();
+          }
+        },
+      });
     });
 
     // Backup & Import
     document.getElementById('btn-export-json').addEventListener('click', () => {
-      copyText(JSON.stringify(state, null, 2), '已复制全部备份 JSON 到剪贴板');
+      copyText(JSON.stringify(state, null, 2), '已复制备份 JSON 到剪贴板');
     });
 
     document.getElementById('btn-open-import').addEventListener('click', () => {
@@ -1520,7 +1685,7 @@
         bridgeSaveState(parsed, true);
         document.getElementById('import-modal').classList.add('hidden');
         renderActiveTab();
-        showToast('数据导入成功！已重新调度所有待提醒闹钟');
+        showToast('数据已恢复并重新调度闹钟');
       } catch (_) {
         showToast('JSON 格式有误，请检查后重试');
       }
@@ -1544,13 +1709,7 @@
     document.getElementById('cfg-update-owner').value = config.updateOwner || 'kearcer';
     document.getElementById('cfg-update-repo').value = config.updateRepo || 'auto_minder';
 
-    if (hasNative && window.AndroidBridge.getAppVersionInfo) {
-      try {
-        const vi = JSON.parse(window.AndroidBridge.getAppVersionInfo());
-        document.getElementById('app-ver-pill').textContent = `v${vi.versionName} (Build ${vi.versionCode})`;
-      } catch (_) {}
-    }
-
+    renderVersionMeta();
     bindEvents();
     syncFilterBarUi();
 
@@ -1578,11 +1737,10 @@
       catalog = [];
     }
 
-    // Update permission banner on home without forcing full settings render
     renderSettingsPermissions();
 
     if (pendingUnlock) {
-      showToast('🎁 通知已点开，该待办已变身神秘宝箱！');
+      showToast('通知已点开，该待办已变身宝箱');
     }
   }
 
